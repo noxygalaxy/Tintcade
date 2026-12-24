@@ -76,6 +76,8 @@ cd src-tauri/target/release
 - [x] Pick a language and UI toolkit
 - [ ] Open an empty window
 - [ ] Static Material You theme, light and dark
+- [ ] Welcome screen
+- [ ] Set up screen (after Welcome screen)
 - [ ] Game grid with fake data
 - [ ] Add a game by picking its .exe
 - [ ] Launch that game
