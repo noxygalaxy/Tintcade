@@ -158,6 +158,7 @@ cd src-tauri/target/release
 - [ ] Plugins for new launchers
 - [ ] Linux support
 - [ ] Installer and auto-updates
+- [ ] Easier reports feature
  
 </details>
 

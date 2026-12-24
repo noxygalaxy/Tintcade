@@ -1,0 +1,28 @@
+name: Feature request
+description: Suggest an idea or a new launcher
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like?
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why would it help?
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Which part does it touch?
+      options:
+        - Desktop mode
+        - Big Picture mode
+        - Steam
+        - Epic Games
+        - Other launcher
+        - Theming
+        - Not sure
