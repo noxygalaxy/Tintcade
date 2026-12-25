@@ -4,11 +4,16 @@ export type ThemeOption = "Light" | "Dark" | "System";
 export type AccentSource = "Wallpaper" | "Custom color";
 export type TileSize = "Small" | "Medium" | "Large";
 export type LaunchBehavior =
-  | "Keep launcher open"
-  | "Minimize launcher"
-  | "Hide in tray";
+  "Keep launcher open" | "Minimize launcher" | "Hide in tray";
+
+export const gameBackgroundModes = [
+  "Card",
+  "Full window",
+  "Half-height banner",
+] as const;
 
 export type AppearanceConfig = {
+  gameBackgroundMode: (typeof gameBackgroundModes)[number];
   theme: ThemeOption;
   accentSource: AccentSource;
   customColor: string;
@@ -56,6 +61,7 @@ export const defaultConfig: Config = {
   accounts: { stores: [] },
   library: { hideUninstalled: false, hideTools: false },
   appearance: {
+    gameBackgroundMode: "Card",
     theme: "System",
     accentSource: "Wallpaper",
     customColor: "#a4dfcd",
@@ -107,7 +113,9 @@ function isRgbColor(value: string): boolean {
   const match = /^rgb\(\s*([^,]+),\s*([^,]+),\s*([^)]+)\)$/.exec(value);
   return (
     match !== null &&
-    match.slice(1).every((part) => /^\d{1,3}$/.test(part.trim()) && Number(part) <= 255)
+    match
+      .slice(1)
+      .every((part) => /^\d{1,3}$/.test(part.trim()) && Number(part) <= 255)
   );
 }
 
@@ -131,10 +139,7 @@ export function normalizeConfig(raw: unknown): Config {
   const stores: string[] = [];
   if (Array.isArray(accounts.stores)) {
     for (const store of accounts.stores) {
-      if (
-        (store === "Steam" || store === "Epic") &&
-        !stores.includes(store)
-      ) {
+      if ((store === "Steam" || store === "Epic") && !stores.includes(store)) {
         stores.push(store);
       }
     }
@@ -147,6 +152,8 @@ export function normalizeConfig(raw: unknown): Config {
   const wallpaperColor =
     typeof wallpaper.color === "string" ? wallpaper.color.trim() : "";
   const volume = Number(bigPicture.volume);
+  const backgroundMode =
+    appearance.gameBackgroundMode ?? appearance.useGameBackground;
 
   return {
     version: 1,
@@ -160,6 +167,11 @@ export function normalizeConfig(raw: unknown): Config {
       hideTools: bool(library.hideTools, defaultConfig.library.hideTools),
     },
     appearance: {
+      gameBackgroundMode: oneOf(
+        backgroundMode,
+        gameBackgroundModes,
+        backgroundMode === true ? "Full window" : "Card",
+      ),
       theme: oneOf(appearance.theme, ["Light", "Dark", "System"], "System"),
       accentSource: oneOf(
         appearance.accentSource,
@@ -203,10 +215,7 @@ export function normalizeConfig(raw: unknown): Config {
       ),
     },
     startup: {
-      openAtLogin: bool(
-        startup.openAtLogin,
-        defaultConfig.startup.openAtLogin,
-      ),
+      openAtLogin: bool(startup.openAtLogin, defaultConfig.startup.openAtLogin),
       minimizeToTray: bool(
         startup.minimizeToTray,
         defaultConfig.startup.minimizeToTray,

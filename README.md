@@ -80,9 +80,9 @@ cd src-tauri/target/release
 - [x] Set up screen (after Welcome screen)
 - [x] Configuration system
 - [x] Game grid with fake data
-- [ ] Add a game by picking its .exe
-- [ ] Launch that game
-- [ ] Save the library to a file
+- [x] Add a game by picking its .exe
+- [x] Launch that game
+- [x] Save the library to a file
  
 </details>
  

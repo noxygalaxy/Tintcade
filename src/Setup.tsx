@@ -99,9 +99,7 @@ export default function Setup({
       onChange(await saveConfig({ ...config, firstSetupCompleted: true }));
       onFinish();
     } catch (error) {
-      setSaveError(
-        error instanceof Error ? error.message : String(error),
-      );
+      setSaveError(error instanceof Error ? error.message : String(error));
       setSaving(false);
     }
   }

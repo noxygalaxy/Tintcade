@@ -63,7 +63,11 @@
   background: transparent;
   color: var(--md-sys-color-on-primary-container);
   border: 1px solid
-    color-mix(in srgb, var(--md-sys-color-on-primary-container) 45%, transparent);
+    color-mix(
+      in srgb,
+      var(--md-sys-color-on-primary-container) 45%,
+      transparent
+    );
 }
 .btn-outline-light:hover {
   background: color-mix(
@@ -98,14 +102,7 @@
   color: var(--md-sys-color-on-surface-variant);
 }
 
-/* Page switching */
-.page-view {
-  animation: view-in 240ms ease-out both;
-}
-.page-view.is-leaving {
-  animation: view-out 140ms ease-in both;
-  pointer-events: none;
-}
+/* Settings tab fades */
 @keyframes view-in {
   from {
     opacity: 0;
@@ -330,11 +327,19 @@
     color 160ms cubic-bezier(0.2, 0, 0, 1);
 }
 .chip:hover {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--md-sys-color-on-surface) 8%,
+    transparent
+  );
   color: var(--md-sys-color-on-surface);
 }
 .chip:active {
-  background: color-mix(in srgb, var(--md-sys-color-on-surface) 12%, transparent);
+  background: color-mix(
+    in srgb,
+    var(--md-sys-color-on-surface) 12%,
+    transparent
+  );
 }
 .chip[aria-pressed="true"],
 .settings-tab[aria-selected="true"] {
@@ -463,8 +468,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .page-view,
-  .page-view.is-leaving,
   .settings-panel,
   .settings-panel.is-leaving {
     animation: none;

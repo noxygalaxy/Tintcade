@@ -83,15 +83,19 @@ const pages: { label: Page; icon: string }[] = [
 function App() {
   const [phase, setPhase] = useState<Phase>("loading");
   const [page, setPage] = useState<Page>("Home");
+  const [detail, setDetail] = useState<{
+    id: number;
+    origin: Page;
+    trigger: string;
+  } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [config, setConfig] = useState<Config | null>(null);
   const [brand, setBrand] = useState<BrandPose>(startsAtCenter);
   const [brandFall, setBrandFall] = useState(false);
-  const [viewLeaving, setViewLeaving] = useState(false);
+  const [previousPage, setPreviousPage] = useState<Page | null>(null);
   const music = useRef<HTMLAudioElement>(null);
   const drop = useRef<HTMLDivElement>(null);
-  const pageArea = useRef<HTMLElement>(null);
-  const viewTimer = useRef<number | null>(null);
+  const pageIndex = pages.findIndex(({ label }) => label === page);
 
   useEffect(() => {
     let cancelled = false;
@@ -134,26 +138,14 @@ function App() {
     setPhase("expanding");
   }
 
-  useEffect(() => {
-    if (pageArea.current) pageArea.current.scrollTop = 0;
-  }, [page]);
-
-  useEffect(
-    () => () => {
-      if (viewTimer.current) window.clearTimeout(viewTimer.current);
-    },
-    [],
-  );
-
   function switchPage(next: Page) {
     if (next === page) return;
-    if (viewTimer.current) window.clearTimeout(viewTimer.current);
-    setViewLeaving(true);
-    viewTimer.current = window.setTimeout(() => {
-      setPage(next);
-      setViewLeaving(false);
-      viewTimer.current = null;
-    }, 140);
+    setPreviousPage(
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? null
+        : page,
+    );
+    setPage(next);
   }
 
   function changeConfig(next: Config) {
@@ -263,32 +255,51 @@ function App() {
               </svg>
               <span className="brand-name">Tintcade</span>
             </div>
-            {page === "Home" && (
-              <>
-                <label className="search">
-                  <SymbolIcon src={searchIcon} />
-                  <input
-                    type="search"
-                    placeholder="Search games"
-                    aria-label="Search games"
-                  />
-                </label>
-                <span className="avatar" role="img" aria-label="Profile">
-                  <SymbolIcon src={personIcon} />
-                </span>
-              </>
-            )}
+            <label className="search">
+              <SymbolIcon src={searchIcon} />
+              <input
+                type="search"
+                placeholder="Search games"
+                aria-label="Search games"
+              />
+            </label>
+            <span className="avatar" role="img" aria-label="Profile">
+              <SymbolIcon src={personIcon} />
+            </span>
           </header>
-          <section className="page" ref={pageArea}>
-            <Pages
-              page={page}
-              leaving={viewLeaving}
-              config={config}
-              onChange={changeConfig}
-              onNavigate={switchPage}
-            />
-          </section>
-          <nav className="dock" aria-label="Main">
+          <Pages
+            detail={detail}
+            onOpenGame={(id, trigger) => {
+              setDetail({ id, origin: page, trigger });
+              switchPage("Library");
+            }}
+            onBack={() => {
+              if (!detail) return;
+              setDetail(null);
+              switchPage(detail.origin);
+              requestAnimationFrame(() => {
+                const trigger =
+                  document.getElementById(detail.trigger) ??
+                  document.querySelector<HTMLElement>(
+                    '.dock-item[aria-current="page"]',
+                  );
+                trigger?.focus();
+              });
+            }}
+            pages={pages}
+            activeIndex={pageIndex}
+            previousPage={previousPage}
+            onSlideEnd={() => setPreviousPage(null)}
+            config={config}
+            onChange={changeConfig}
+            onNavigate={switchPage}
+          />
+          <nav
+            className="dock"
+            aria-label="Main"
+            style={{ "--dock-index": pageIndex } as CSSProperties}
+          >
+            <span className="dock-indicator" aria-hidden="true" />
             {pages.map(({ label, icon }) => (
               <button
                 key={label}
@@ -297,7 +308,10 @@ function App() {
                 aria-label={label}
                 title={label}
                 aria-current={page === label ? "page" : undefined}
-                onClick={() => switchPage(label)}
+                onClick={() => {
+                  setDetail(null);
+                  switchPage(label);
+                }}
               >
                 <SymbolIcon src={icon} />
               </button>

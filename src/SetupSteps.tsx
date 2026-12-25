@@ -189,7 +189,11 @@ export function Library({
         checked={hideUninstalled}
         onChange={onHideUninstalledChange}
       />
-      <Toggle label="Hide tools" checked={hideTools} onChange={onHideToolsChange} />
+      <Toggle
+        label="Hide tools"
+        checked={hideTools}
+        onChange={onHideToolsChange}
+      />
     </>
   );
 }

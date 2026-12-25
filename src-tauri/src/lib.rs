@@ -1,4 +1,4 @@
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
+mod library;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::ErrorKind;
@@ -53,6 +53,8 @@ struct Library {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct Appearance {
+    #[serde(alias = "useGameBackground")]
+    game_background_mode: GameBackgroundMode,
     theme: String,
     accent_source: String,
     custom_color: String,
@@ -62,10 +64,32 @@ struct Appearance {
 impl Default for Appearance {
     fn default() -> Self {
         Self {
+            game_background_mode: GameBackgroundMode::Card,
             theme: "System".to_string(),
             accent_source: "Wallpaper".to_string(),
             custom_color: "#a4dfcd".to_string(),
             wallpaper: Wallpaper::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "serde_json::Value")]
+enum GameBackgroundMode {
+    Card,
+    #[serde(rename = "Full window")]
+    FullWindow,
+    #[serde(rename = "Half-height banner")]
+    Banner,
+}
+
+impl From<serde_json::Value> for GameBackgroundMode {
+    fn from(value: serde_json::Value) -> Self {
+        match value.as_str() {
+            Some("Full window") => Self::FullWindow,
+            Some("Half-height banner") => Self::Banner,
+            _ if value.as_bool() == Some(true) => Self::FullWindow,
+            _ => Self::Card,
         }
     }
 }
@@ -298,6 +322,7 @@ mod tests {
         let mut config = Config::default().normalize();
         config.accounts.stores = vec!["Steam".into(), "Epic".into(), "Steam".into(), "Other".into()];
         config.appearance.theme = "Light".into();
+        config.appearance.game_background_mode = GameBackgroundMode::Banner;
         config.big_picture.volume = 80;
         config.startup.when_game_launches = "Hide in tray".into();
 
@@ -306,8 +331,17 @@ mod tests {
         let loaded = load_from_file(&path).unwrap();
         assert_eq!(loaded.accounts.stores, vec!["Steam", "Epic"]);
         assert_eq!(loaded.appearance.theme, "Light");
+        assert_eq!(loaded.appearance.game_background_mode, GameBackgroundMode::Banner);
         assert_eq!(loaded.big_picture.volume, 80);
         assert_eq!(loaded.startup.when_game_launches, "Hide in tray");
+    }
+
+    #[test]
+    fn migrates_game_background() {
+        for (enabled, expected) in [(true, GameBackgroundMode::FullWindow), (false, GameBackgroundMode::Card)] {
+            let appearance: Appearance = serde_json::from_value(serde_json::json!({"useGameBackground": enabled})).unwrap();
+            assert_eq!(appearance.game_background_mode, expected);
+        }
     }
 
     #[test]
@@ -345,7 +379,11 @@ mod tests {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![load_config, save_config])
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![
+            load_config, save_config, library::load_local_games, library::pick_game,
+            library::update_local_game, library::launch_game, library::show_game_folder
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

@@ -46,6 +46,8 @@
 
   /* Tintcade layout */
   --tintcade-margin: 76px;
+  --tintcade-cover-type: 64px;
+  --tintcade-page-swipe: 360ms cubic-bezier(0.2, 0, 0, 1);
   --tintcade-dock-width: 300px;
   --tintcade-dock-height: 56px;
   --tintcade-dock-radius: 18px;
@@ -61,6 +63,8 @@
   --md-sys-shape-corner-full: 9999px;
 
   /* Typography */
+  --md-sys-typescale-label-small-size: 11px;
+  --md-sys-typescale-label-small-line-height: 16px;
   --md-ref-typeface-plain: "Google Sans", sans-serif;
   --md-ref-typeface-brand: "Google Sans", sans-serif;
   --md-sys-typescale-body-large-font: "Google Sans", sans-serif;
@@ -250,16 +254,44 @@ md-filled-tonal-icon-button::part(ripple) {
   height: 100%;
   fill: currentColor;
 }
-.screen:is(.expanding, .dimming, .restoring, .shrinking, .branding, .loading) .sound {
+.screen:is(.expanding, .dimming, .restoring, .shrinking, .branding, .loading)
+  .sound {
   visibility: hidden;
 }
 
 .shell {
+  isolation: isolate;
   position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
   padding: 32px var(--tintcade-margin) 0;
+}
+.shell-game-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  opacity: 0.48;
+  pointer-events: none;
+  mask-image: linear-gradient(
+    to bottom,
+    var(--md-sys-color-scrim),
+    transparent
+  );
+}
+.shell-game-backdrop[data-banner="true"] {
+  inset: 0 0 auto 0;
+  height: auto;
+  object-fit: cover;
+  mask-image: linear-gradient(
+    to bottom,
+    var(--md-sys-color-scrim) 65%,
+    transparent
+  );
 }
 .app-header {
   flex: none;
@@ -394,15 +426,30 @@ md-filled-tonal-icon-button::part(ripple) {
   width: 22px;
   height: 22px;
 }
-.page {
+.page-viewport {
+  position: relative;
   flex: 1;
   min-height: 0;
+  margin-inline: calc(-1 * var(--tintcade-margin));
+  overflow: hidden;
+  animation: page-in 300ms cubic-bezier(0.2, 0, 0, 1) 80ms both;
+}
+.page {
+  position: absolute;
+  inset: 0;
+  opacity: 1;
+  transition:
+    transform var(--tintcade-page-swipe),
+    opacity 240ms ease-out;
+  min-height: 0;
   overflow-y: auto;
-  margin-inline: -6px;
-  padding: 24px 6px 96px;
+  padding: 24px var(--tintcade-margin) 96px;
   scrollbar-width: thin;
   scrollbar-color: var(--md-sys-color-outline-variant) transparent;
-  animation: page-in 300ms cubic-bezier(0.2, 0, 0, 1) 80ms both;
+}
+.page[aria-hidden="true"] {
+  opacity: 0;
+  transition-duration: 360ms, 140ms;
 }
 .page h1 {
   font-size: 32px;
@@ -427,7 +474,28 @@ md-filled-tonal-icon-button::part(ripple) {
   z-index: 3;
   animation: dock-in 300ms cubic-bezier(0.2, 0, 0, 1) 100ms both;
 }
+.dock-indicator {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  width: calc(100% - 20px);
+  height: var(--tintcade-dock-item);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.dock-indicator::before {
+  content: "";
+  position: absolute;
+  left: calc((var(--dock-index) + 0.5) * 20%);
+  transform: translateX(-50%);
+  width: var(--tintcade-dock-item);
+  height: 100%;
+  border-radius: var(--tintcade-dock-item-radius);
+  background: var(--md-sys-color-primary);
+  transition: left var(--tintcade-page-swipe);
+}
 .dock-item {
+  position: relative;
   width: var(--tintcade-dock-item);
   height: var(--tintcade-dock-item);
   padding: 0;
@@ -458,14 +526,13 @@ md-filled-tonal-icon-button::part(ripple) {
   );
 }
 .dock-item[aria-current="page"] {
-  background: var(--md-sys-color-primary);
   color: var(--md-sys-color-on-primary);
 }
 .dock-item[aria-current="page"]:hover {
   background: color-mix(
     in srgb,
     var(--md-sys-color-on-primary) 8%,
-    var(--md-sys-color-primary)
+    transparent
   );
   color: var(--md-sys-color-on-primary);
 }
@@ -473,7 +540,7 @@ md-filled-tonal-icon-button::part(ripple) {
   background: color-mix(
     in srgb,
     var(--md-sys-color-on-primary) 12%,
-    var(--md-sys-color-primary)
+    transparent
   );
   color: var(--md-sys-color-on-primary);
 }
@@ -586,7 +653,6 @@ md-filled-tonal-icon-button::part(ripple) {
   }
 }
 
-
 @media (max-height: 400px) {
   .mark {
     top: 35%;
@@ -629,10 +695,12 @@ md-filled-tonal-icon-button::part(ripple) {
   .brand-intro.falling .brand-mark {
     animation: none;
   }
-  .page,
+  .page-viewport,
   .dock {
     animation: none;
   }
+  .page,
+  .dock-indicator::before,
   .dock-item,
   .search {
     transition: none;

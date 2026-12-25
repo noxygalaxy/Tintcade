@@ -1,48 +1,22 @@
 import SymbolIcon from "./SymbolIcon";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import storeIcon from "@material-symbols/svg-400/rounded/storefront-fill.svg?raw";
 import "@material/web/switch/switch.js";
-import type { Config } from "./config";
+import { isTauri } from "@tauri-apps/api/core";
+import { gameBackgroundModes, type Config } from "./config";
+import { Choice } from "./SetupSteps";
+import GameDetail, { Cover } from "./GameDetail";
+import {
+  loadGames,
+  pickGame,
+  playGame,
+  saveGame,
+  sampleGames,
+  type Game,
+} from "./gameLibrary";
 import "./Pages.css";
 
 export type Page = "Home" | "Library" | "Stores" | "Settings" | "Add game";
-
-type Game = {
-  name: string;
-  store: "Steam" | "Epic";
-  favorite: boolean;
-  lastPlayed: string;
-};
-
-const games: Game[] = [
-  { name: "Game 1", store: "Steam", favorite: true, lastPlayed: "2 hours ago" },
-  { name: "Game 2", store: "Epic", favorite: false, lastPlayed: "Yesterday" },
-  { name: "Game 3", store: "Steam", favorite: false, lastPlayed: "3 days ago" },
-  { name: "Game 4", store: "Epic", favorite: true, lastPlayed: "Last week" },
-  { name: "Game 5", store: "Steam", favorite: false, lastPlayed: "2 weeks ago" },
-  { name: "Game 6", store: "Epic", favorite: false, lastPlayed: "Last month" },
-  { name: "Game 7", store: "Steam", favorite: true, lastPlayed: "Last month" },
-  { name: "Game 8", store: "Epic", favorite: false, lastPlayed: "2 months ago" },
-  { name: "Game 9", store: "Steam", favorite: false, lastPlayed: "3 months ago" },
-  {
-    name: "Game 10",
-    store: "Epic",
-    favorite: true,
-    lastPlayed: "4 months ago",
-  },
-  {
-    name: "Game 11",
-    store: "Steam",
-    favorite: false,
-    lastPlayed: "5 months ago",
-  },
-  {
-    name: "Game 12",
-    store: "Epic",
-    favorite: false,
-    lastPlayed: "6 months ago",
-  },
-];
 
 const storeRows = [
   { id: "Steam", name: "Steam", soon: false },
@@ -50,77 +24,230 @@ const storeRows = [
   { id: "GOG", name: "GOG Galaxy", soon: true },
 ] as const;
 
-const filters = ["All", "Steam", "Epic Games", "Favorites"] as const;
+const filters = ["All", "Steam", "Epic Games", "Local", "Favorites"] as const;
 type Filter = (typeof filters)[number];
 
 function storeLabel(store: string) {
   return store === "Epic" ? "Epic Games" : store;
 }
 
-function shortName(name: string) {
-  return name.replace("Game ", "G");
-}
-
-function Cover({ index, name }: { index: number; name: string }) {
-  return (
-    <span className={`cover cover-${index % 4}`} aria-hidden="true">
-      <span className="cover-label">{shortName(name)}</span>
-    </span>
-  );
-}
-
 export default function Pages({
-  page,
-  leaving,
+  detail,
+  onOpenGame,
+  onBack,
+  pages,
+  activeIndex,
+  previousPage,
+  onSlideEnd,
   config,
   onChange,
   onNavigate,
 }: {
-  page: Page;
-  leaving: boolean;
+  detail: { id: number; origin: Page } | null;
+  onOpenGame: (id: number, trigger: string) => void;
+  onBack: () => void;
+  pages: readonly { label: Page }[];
+  activeIndex: number;
+  previousPage: Page | null;
+  onSlideEnd: () => void;
   config: Config;
   onChange: (config: Config) => void;
   onNavigate: (page: Page) => void;
 }) {
-  const [current, setCurrent] = useState<Game>(games[0]);
+  const [games, setGames] = useState(sampleGames);
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [picking, setPicking] = useState(false);
+  const [added, setAdded] = useState<Game | null>(null);
+  const [pickError, setPickError] = useState("");
+  const [currentId, setCurrentId] = useState(sampleGames[0].id);
+  const [filter, setFilter] = useState<Filter>("All");
+  const current = games.find((game) => game.id === currentId)!;
+  const selected = games.find((game) => game.id === detail?.id);
+  useEffect(() => {
+    let active = true;
+    loadGames()
+      .then((saved) => {
+        if (active) setGames(saved);
+      })
+      .catch((error) => {
+        if (active) setLoadError(String(error));
+      })
+      .finally(() => {
+        if (active) setLoaded(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+  async function save(next: Game) {
+    await saveGame(next);
+    setGames((old) => old.map((game) => (game.id === next.id ? next : game)));
+  }
+  async function addGame() {
+    setPicking(true);
+    setPickError("");
+    try {
+      const game = await pickGame();
+      if (game) {
+        setGames((old) => [game, ...old.filter((item) => item.id !== game.id)]);
+        setAdded(game);
+        setCurrentId(game.id);
+        setFilter("All");
+      }
+    } catch (error) {
+      setPickError(String(error));
+    } finally {
+      setPicking(false);
+    }
+  }
+  const activePanel = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (activePanel.current) activePanel.current.scrollTop = 0;
+  }, [activeIndex, detail?.id]);
+
+  const backgroundMode = config.appearance.gameBackgroundMode;
+  const backdrop =
+    loaded &&
+    pages[activeIndex].label === "Library" &&
+    backgroundMode !== "Card"
+      ? selected?.art.background
+      : undefined;
 
   return (
-    <div
-      key={page}
-      className={`page-view${leaving ? " is-leaving" : ""}`}
-    >
-      {page === "Home" ? (
-        <Home
-          config={config}
-          current={current}
-          onCurrentChange={setCurrent}
-          onNavigate={onNavigate}
+    <>
+      {backdrop && (
+        <img
+          className="shell-game-backdrop"
+          data-banner={backgroundMode === "Half-height banner"}
+          alt=""
+          src={backdrop}
         />
-      ) : page === "Library" ? (
-        <Library />
-      ) : page === "Stores" ? (
-        <Stores config={config} onChange={onChange} />
-      ) : page === "Settings" ? (
-        <Settings config={config} onChange={onChange} />
-      ) : (
-        <>
-          <h1>Add game</h1>
-          <p className="empty">Pick a game file to add it to your library.</p>
-        </>
       )}
-    </div>
+      <div className="page-viewport">
+        {pages.map(({ label: page }, index) => {
+          const active = index === activeIndex;
+          return (
+            <section
+              key={page}
+              className="page"
+              aria-label={page}
+              inert={!active}
+              aria-hidden={!active}
+              ref={active ? activePanel : undefined}
+              style={{
+                transform: `translateX(${Math.sign(index - activeIndex) * 40}px)`,
+              }}
+              onTransitionEnd={(event) => {
+                if (
+                  active &&
+                  event.target === event.currentTarget &&
+                  event.propertyName === "transform"
+                )
+                  onSlideEnd();
+              }}
+            >
+              {active && loadError && (
+                <p role="alert">Could not load the library. {loadError}</p>
+              )}
+              {(active || page === previousPage) &&
+                (page === "Home" ? (
+                  <Home
+                    config={config}
+                    current={current}
+                    games={games}
+                    onOpen={(id, trigger) => {
+                      setCurrentId(id);
+                      onOpenGame(id, trigger);
+                    }}
+                    onNavigate={onNavigate}
+                  />
+                ) : page === "Library" ? (
+                  detail && selected && active ? (
+                    loaded ? (
+                      <GameDetail
+                        useGameBackground={backgroundMode !== "Card"}
+                        key={selected.id}
+                        game={selected}
+                        origin={detail.origin}
+                        onBack={onBack}
+                        save={save}
+                      />
+                    ) : (
+                      <p role="status">Loading game…</p>
+                    )
+                  ) : (
+                    <Library
+                      games={games}
+                      filter={filter}
+                      setFilter={setFilter}
+                      onOpen={onOpenGame}
+                    />
+                  )
+                ) : page === "Stores" ? (
+                  <Stores config={config} onChange={onChange} />
+                ) : page === "Settings" ? (
+                  <Settings config={config} onChange={onChange} />
+                ) : (
+                  <>
+                    <h1>Add game</h1>
+                    <div className="card">
+                      <p className="empty">
+                        {isTauri()
+                          ? "Select the executable for an installed game."
+                          : "Open Tintcade on your desktop to add and launch a game."}
+                      </p>
+                      <div className="hero-actions">
+                        <button
+                          className="btn-filled"
+                          disabled={
+                            !isTauri() || !loaded || !!loadError || picking
+                          }
+                          onClick={addGame}
+                        >
+                          {picking ? "Choosing…" : "Choose executable"}
+                        </button>
+                        {added && (
+                          <button
+                            className="btn-tonal"
+                            id="added-details"
+                            onClick={() =>
+                              onOpenGame(added.id, "added-details")
+                            }
+                          >
+                            View game
+                          </button>
+                        )}
+                      </div>
+                      {added && (
+                        <p role="status">
+                          {games.find((game) => game.id === added.id)?.name} is
+                          in your library.
+                        </p>
+                      )}
+                      {pickError && <p role="alert">{pickError}</p>}
+                    </div>
+                  </>
+                ))}
+            </section>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
 function Home({
   config,
   current,
-  onCurrentChange,
+  games,
+  onOpen,
   onNavigate,
 }: {
   config: Config;
   current: Game;
-  onCurrentChange: (game: Game) => void;
+  games: Game[];
+  onOpen: (id: number, trigger: string) => void;
   onNavigate: (page: Page) => void;
 }) {
   const [status, setStatus] = useState("");
@@ -133,10 +260,14 @@ function Home({
     [],
   );
 
-  function play() {
-    setStatus(`Launching ${current.name}…`);
+  async function play() {
     if (timer.current) window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setStatus(""), 1600);
+    try {
+      setStatus(await playGame(current));
+      timer.current = window.setTimeout(() => setStatus(""), 1600);
+    } catch (error) {
+      setStatus(String(error));
+    }
   }
 
   const stores = config.accounts.stores.map((entry) => ({
@@ -144,7 +275,7 @@ function Home({
     name: storeLabel(entry),
     count: games.filter((game) => game.store === entry).length,
   }));
-  const recent = games.slice(0, 5);
+  const recent = games.filter((game) => game.lastPlayed).slice(0, 5);
 
   return (
     <>
@@ -154,16 +285,18 @@ function Home({
           <p className="overline">Continue playing</p>
           <h2 className="hero-title">{current.name}</h2>
           <p className="hero-meta">
-            {storeLabel(current.store)} · Last played {current.lastPlayed}
+            {storeLabel(current.store)}
+            {current.lastPlayed && ` · Last played ${current.lastPlayed}`}
           </p>
           <div className="hero-actions">
             <button type="button" className="btn-filled" onClick={play}>
-              Play
+              {current.installed ? "Play" : "Install"}
             </button>
             <button
               type="button"
               className="btn-outline-light"
-              onClick={() => onNavigate("Library")}
+              id="hero-details"
+              onClick={() => onOpen(current.id, "hero-details")}
             >
               Details
             </button>
@@ -206,16 +339,16 @@ function Home({
         </button>
       </div>
       <div className="recent-row">
-        {recent.map((game, index) => (
+        {recent.map((game) => (
           <button
-            key={game.name}
+            key={game.id}
             type="button"
             className="game-card"
-            aria-label={`Continue ${game.name}`}
-            aria-pressed={current.name === game.name}
-            onClick={() => onCurrentChange(game)}
+            id={`recent-${game.id}`}
+            aria-label={`Details for ${game.name}`}
+            onClick={() => onOpen(game.id, `recent-${game.id}`)}
           >
-            <Cover index={index} name={game.name} />
+            <Cover game={game} wide />
             <span className="game-name">{game.name}</span>
           </button>
         ))}
@@ -224,8 +357,17 @@ function Home({
   );
 }
 
-function Library() {
-  const [filter, setFilter] = useState<Filter>("All");
+function Library({
+  games,
+  filter,
+  setFilter,
+  onOpen,
+}: {
+  games: Game[];
+  filter: Filter;
+  setFilter: (filter: Filter) => void;
+  onOpen: (id: number, trigger: string) => void;
+}) {
   const shown = games.filter((game) => {
     if (filter === "All") return true;
     if (filter === "Favorites") return game.favorite;
@@ -252,10 +394,15 @@ function Library() {
       {shown.length ? (
         <div className="library-grid">
           {shown.map((game) => (
-            <article key={game.name} className="library-item">
-              <Cover index={games.indexOf(game)} name={game.name} />
+            <button
+              key={game.id}
+              id={`library-${game.id}`}
+              className="library-item game-card"
+              onClick={() => onOpen(game.id, `library-${game.id}`)}
+            >
+              <Cover game={game} />
               <span className="game-name">{game.name}</span>
-            </article>
+            </button>
           ))}
         </div>
       ) : (
@@ -396,7 +543,10 @@ function Settings({
       toggle: () =>
         onChange({
           ...config,
-          home: { ...config.home, backgroundMusic: !config.home.backgroundMusic },
+          home: {
+            ...config.home,
+            backgroundMusic: !config.home.backgroundMusic,
+          },
         }),
     },
     {
@@ -420,7 +570,10 @@ function Settings({
       toggle: () =>
         onChange({
           ...config,
-          startup: { ...config.startup, openAtLogin: !config.startup.openAtLogin },
+          startup: {
+            ...config.startup,
+            openAtLogin: !config.startup.openAtLogin,
+          },
         }),
     },
     {
@@ -489,6 +642,19 @@ function Settings({
               />
             </label>
           ))}
+        {tab === "appearance" && (
+          <Choice
+            label="Game background"
+            options={gameBackgroundModes}
+            value={config.appearance.gameBackgroundMode}
+            onChange={(gameBackgroundMode) =>
+              onChange({
+                ...config,
+                appearance: { ...config.appearance, gameBackgroundMode },
+              })
+            }
+          />
+        )}
       </div>
     </>
   );
