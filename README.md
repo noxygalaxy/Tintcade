@@ -41,7 +41,7 @@ Tintcade is still being built, so this is where it's headed. Some of it may not 
 <details>
 <summary><b>Do I still need Steam and Epic installed?</b></summary>
 <br>
-Yes. Tintcade sits on top of them and doesn't replace them.
+No. Tintcade replaces the launchers. You log in to Steam or Epic from inside Tintcade and install games there.
 </details>
 
 <details>
@@ -55,7 +55,7 @@ Yes, desktop mode is built around mouse and keyboard.
 <a name="get-started"></a>
 <p align="center"><img src="public/readme/start.svg" alt="Get started" /></p>
 
-Install Steam, the Epic Games Launcher or both, then grab the code:
+Grab the code:
 
 ```bash
 git clone https://github.com/noxygalaxy/tintcade.git
@@ -87,22 +87,43 @@ cd src-tauri/target/release
 </details>
  
 <details>
-<summary><b>2. Steam</b></summary>
+<summary><b>2. Replace the launchers</b></summary>
  
-- [ ] Find the Steam install folder
-- [ ] Read every Steam library folder
-- [ ] List installed games
-- [ ] Show cover art
-- [ ] Launch through Steam
+Tintcade replaces the launchers. You don't need Steam or Epic Games Launcher installed.
+ 
+- [ ] Log in to Steam
+- [ ] List your Steam games, installed and not installed
+- [ ] Log in to Epic Games
+- [ ] List your Epic games, installed and not installed
+- [ ] Log in to GOG Galaxy
+- [ ] Log in to Ubisoft Connect
+- [ ] Log in to itch.io
+- [ ] Log in to Amazon Games
+- [ ] Log in to Battle.net
+- [ ] Log in to EA app
+- [ ] Log in to Rockstar Games Launcher
+- [ ] Log in to Riot Client
+- [ ] Log in to Xbox app (PC Game Pass)
+- [ ] Log out and switch accounts
+- [ ] SteamGridDB support for cover art and backgrounds
+- [ ] Pick an install method for a game
+- [ ] Install a game from Tintcade
+- [ ] Import a game you already have on your PC
+- [ ] Uninstall a game
+- [ ] Launch a game without opening a launcher
  
 </details>
  
 <details>
-<summary><b>3. Epic Games Store</b></summary>
+<summary><b>3. Social features</b></summary>
  
-- [ ] Read installed game manifests
-- [ ] Add cover art
-- [ ] Launch through Epic Games Launcher
+- [ ] Steam friends list
+- [ ] Steam chats
+- [ ] Epic friends list
+- [ ] Epic chats
+- [ ] Tintcade account
+- [ ] Friends and chat across Tintcade accounts
+- [ ] Other social features (parties, game invites, voice chat)
  
 </details>
  
@@ -139,22 +160,7 @@ cd src-tauri/target/release
 </details>
  
 <details>
-<summary><b>7. More launchers</b></summary>
- 
-- [ ] GOG Galaxy
-- [ ] Ubisoft Connect
-- [ ] itch.io
-- [ ] Amazon Games
-- [ ] Battle.net
-- [ ] EA app
-- [ ] Rockstar Games Launcher
-- [ ] Riot Client
-- [ ] Xbox app (PC Game Pass)
- 
-</details>
-
-<details>
-<summary><b>8. Emulators</b></summary>
+<summary><b>7. Emulators</b></summary>
  
 - [ ] Nintendo Switch
 - [ ] PS1/PS2/PS3/PSP
@@ -165,10 +171,9 @@ cd src-tauri/target/release
 </details>
  
 <details>
-<summary><b>9. Later ideas</b></summary>
+<summary><b>8. Later ideas</b></summary>
  
 - [ ] Playtime tracking
-- [ ] Show games you own but haven't installed
 - [ ] Plugins for new launchers
 - [ ] Linux support
 - [ ] Installer and auto-updates
