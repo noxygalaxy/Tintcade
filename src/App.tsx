@@ -36,7 +36,6 @@ type BrandPose = {
   iconWidth: string;
   gap: string;
   font: string;
-  hide: string;
   dx: string;
   dy: string;
   scale: string;
@@ -49,7 +48,6 @@ const startsAtCenter: BrandPose = {
   iconWidth: "21px",
   gap: "10px",
   font: "18px",
-  hide: "0px",
   dx: "0px",
   dy: "0px",
   scale: "1",
@@ -68,7 +66,6 @@ function centerBrand(): BrandPose {
     iconWidth: `${iconWidth}px`,
     gap: `${gap}px`,
     font: `${(size * 18) / 28}px`,
-    hide: `${-(iconWidth + gap)}px`,
     dx: `${76 - left}px`,
     dy: `${46 - top}px`,
     scale: String(28 / size),
@@ -184,7 +181,6 @@ function App() {
         iconWidth: `${iconWidth}px`,
         gap: `${gap}px`,
         font: `${(size * 18) / 28}px`,
-        hide: `${-(iconWidth + gap)}px`,
         dx: `${76 - rect.left}px`,
         dy: `${46 - rect.top}px`,
         scale: String(28 / size),
@@ -235,7 +231,6 @@ function App() {
               "--brand-icon-width": brand.iconWidth,
               "--brand-gap": brand.gap,
               "--brand-font": brand.font,
-              "--brand-hide": brand.hide,
               "--brand-dx": brand.dx,
               "--brand-dy": brand.dy,
               "--brand-scale": brand.scale,
@@ -249,7 +244,9 @@ function App() {
             <use href="/logo.svg#droplet" />
             <use href="/logo.svg#play" />
           </svg>
-          <span className="brand-name">Tintcade</span>
+          <span className="brand-word">
+            <span className="brand-name">Tintcade</span>
+          </span>
         </div>
       )}
       {phase === "complete" && config && (

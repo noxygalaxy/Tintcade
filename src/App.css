@@ -314,10 +314,17 @@ md-filled-tonal-icon-button::part(ripple) {
   line-height: 28px;
   white-space: nowrap;
 }
-.brand-intro .brand-name {
+.brand-intro .brand-word {
   position: relative;
   z-index: 0;
   display: inline-block;
+  overflow: hidden;
+  height: var(--brand-size);
+  margin-left: calc(-0.5 * var(--brand-icon-width) - var(--brand-gap));
+}
+.brand-intro .brand-name {
+  display: inline-block;
+  padding-left: calc(0.5 * var(--brand-icon-width) + var(--brand-gap));
   font-size: var(--brand-font);
   line-height: var(--brand-size);
   animation: brand-word 850ms cubic-bezier(0.2, 0, 0, 1) both;
@@ -476,18 +483,16 @@ md-filled-tonal-icon-button::part(ripple) {
 }
 
 @keyframes brand-word {
-  from {
+  0% {
     opacity: 0;
-    transform: translateX(var(--brand-hide));
-    clip-path: inset(0 100% 0 0);
+    transform: translateX(calc(-100% + 10px));
   }
-  15% {
+  1% {
     opacity: 1;
   }
-  to {
+  100% {
     opacity: 1;
     transform: translateX(0);
-    clip-path: inset(0 0 0 0);
   }
 }
 @keyframes brand-move {
