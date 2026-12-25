@@ -1,9 +1,9 @@
 import "@material/web/switch/switch.js";
 import "@material/web/button/outlined-button.js";
 import "@material/web/button/filled-tonal-button.js";
-import chevron from "@material-symbols/svg-400/rounded/keyboard_arrow_down.svg?raw";
-import check from "@material-symbols/svg-400/rounded/check.svg?raw";
-import upload from "@material-symbols/svg-400/rounded/upload.svg?raw";
+import chevron from "@material-symbols/svg-400/rounded/keyboard_arrow_down-fill.svg?raw";
+import check from "@material-symbols/svg-400/rounded/check-fill.svg?raw";
+import upload from "@material-symbols/svg-400/rounded/upload-fill.svg?raw";
 import SymbolIcon from "./SymbolIcon";
 import type { AppearanceConfig } from "./config";
 import { useEffect, useRef, useState } from "react";
@@ -38,7 +38,7 @@ export function Toggle({
       <span>{label}</span>
       <md-switch
         aria-label={label}
-        icons
+        showOnlySelectedIcon
         selected={checked}
         onChange={(event) => onChange(event.currentTarget.selected)}
       />

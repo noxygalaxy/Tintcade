@@ -79,7 +79,7 @@ cd src-tauri/target/release
 - [x] Welcome screen
 - [x] Set up screen (after Welcome screen)
 - [x] Configuration system
-- [ ] Game grid with fake data
+- [x] Game grid with fake data
 - [ ] Add a game by picking its .exe
 - [ ] Launch that game
 - [ ] Save the library to a file

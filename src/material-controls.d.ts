@@ -15,7 +15,10 @@ type ButtonProps = "disabled" | "trailingIcon" | "href" | "target" | "type";
 declare module "react" {
   namespace JSX {
     interface IntrinsicElements {
-      "md-switch": Control<MdSwitch, "selected" | "icons" | "disabled">;
+      "md-switch": Control<
+        MdSwitch,
+        "selected" | "icons" | "showOnlySelectedIcon" | "disabled"
+      >;
       "md-filled-button": Control<MdFilledButton, ButtonProps>;
       "md-text-button": Control<MdTextButton, ButtonProps>;
       "md-outlined-button": Control<MdOutlinedButton, ButtonProps>;

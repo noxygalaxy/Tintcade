@@ -1,9 +1,9 @@
 import SymbolIcon from "./SymbolIcon";
 import { useEffect, useRef, useState } from "react";
-import store from "@material-symbols/svg-400/rounded/storefront.svg?raw";
+import store from "@material-symbols/svg-400/rounded/storefront-fill.svg?raw";
 import { Appearance, BigPicture, Choice, Library, Toggle } from "./SetupSteps";
-import check from "@material-symbols/svg-400/rounded/check.svg?raw";
-import arrow from "@material-symbols/svg-400/rounded/arrow_forward.svg?raw";
+import check from "@material-symbols/svg-400/rounded/check-fill.svg?raw";
+import arrow from "@material-symbols/svg-400/rounded/arrow_forward-fill.svg?raw";
 import { saveConfig, type Config } from "./config";
 import "@material/web/button/filled-button.js";
 import "@material/web/button/text-button.js";
@@ -59,9 +59,11 @@ export default function Setup({
   onFinish: () => void;
 }) {
   const [step, setStep] = useState(0);
+  const [leaving, setLeaving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
+  const leaveTimer = useRef<number | null>(null);
   const current = steps[step];
   const stores = config.accounts.stores;
 
@@ -71,6 +73,23 @@ export default function Setup({
 
   function update(patch: Partial<Config>) {
     onChange({ ...config, ...patch });
+  }
+
+  useEffect(
+    () => () => {
+      if (leaveTimer.current) window.clearTimeout(leaveTimer.current);
+    },
+    [],
+  );
+
+  function go(next: number) {
+    if (next === step || leaving) return;
+    setLeaving(true);
+    leaveTimer.current = window.setTimeout(() => {
+      setStep(next);
+      setLeaving(false);
+      leaveTimer.current = null;
+    }, 140);
   }
 
   async function finish() {
@@ -88,15 +107,20 @@ export default function Setup({
   }
 
   return (
-    <section className="setup" aria-label="Launcher setup">
+    <section
+      className={`setup${leaving ? " leaving" : ""}`}
+      aria-label="Launcher setup"
+    >
       <div className="setup-content">
-        <div className="step-count">
-          Step {step + 1} of {steps.length}
+        <div className="step-head" key={step}>
+          <div className="step-count">
+            Step {step + 1} of {steps.length}
+          </div>
+          <h1 id="step-title" ref={heading} tabIndex={-1}>
+            {current.title}
+          </h1>
+          <p id="step-hint">{current.hint}</p>
         </div>
-        <h1 id="step-title" ref={heading} tabIndex={-1}>
-          {current.title}
-        </h1>
-        <p id="step-hint">{current.hint}</p>
         <div
           className="step-body"
           role="group"
@@ -248,7 +272,7 @@ export default function Setup({
               <md-text-button
                 className="back"
                 disabled={saving}
-                onClick={() => setStep(step - 1)}
+                onClick={() => go(step - 1)}
               >
                 Back
               </md-text-button>
@@ -258,7 +282,7 @@ export default function Setup({
               disabled={saving || (step === 0 && stores.length === 0)}
               trailingIcon
               onClick={() =>
-                step === steps.length - 1 ? void finish() : setStep(step + 1)
+                step === steps.length - 1 ? void finish() : go(step + 1)
               }
             >
               {step === steps.length - 1 ? "Finish" : "Next"}
@@ -277,7 +301,7 @@ export default function Setup({
               title={label}
               aria-current={index === step ? "step" : undefined}
               disabled={saving || (index > 0 && !stores.length)}
-              onClick={() => setStep(index)}
+              onClick={() => go(index)}
             />
           ))}
         </nav>

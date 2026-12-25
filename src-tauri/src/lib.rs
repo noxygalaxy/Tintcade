@@ -16,6 +16,7 @@ struct Config {
     library: Library,
     appearance: Appearance,
     home: Home,
+    sound: Sound,
     big_picture: BigPicture,
     startup: Startup,
 }
@@ -29,6 +30,7 @@ impl Default for Config {
             library: Library::default(),
             appearance: Appearance::default(),
             home: Home::default(),
+            sound: Sound::default(),
             big_picture: BigPicture::default(),
             startup: Startup::default(),
         }
@@ -104,6 +106,12 @@ impl Default for Home {
             background_music: true,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct Sound {
+    ui_sounds: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

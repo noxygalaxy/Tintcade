@@ -1,38 +1,119 @@
 import SymbolIcon from "./SymbolIcon";
 import { useEffect, useRef, useState } from "react";
-import arrow from "@material-symbols/svg-400/rounded/arrow_forward.svg?raw";
-import speaker from "@material-symbols/svg-400/rounded/volume_up.svg?raw";
-import mutedSpeaker from "@material-symbols/svg-400/rounded/volume_off.svg?raw";
+import type { CSSProperties } from "react";
+import arrow from "@material-symbols/svg-400/rounded/arrow_forward-fill.svg?raw";
+import addIcon from "@material-symbols/svg-400/rounded/add-fill.svg?raw";
+import homeIcon from "@material-symbols/svg-400/rounded/home-fill.svg?raw";
+import libraryIcon from "@material-symbols/svg-400/rounded/library_books-fill.svg?raw";
+import searchIcon from "@material-symbols/svg-400/rounded/search-fill.svg?raw";
+import settingsIcon from "@material-symbols/svg-400/rounded/settings-fill.svg?raw";
+import storeIcon from "@material-symbols/svg-400/rounded/storefront-fill.svg?raw";
+import personIcon from "@material-symbols/svg-400/rounded/person-fill.svg?raw";
+import speaker from "@material-symbols/svg-400/rounded/volume_up-fill.svg?raw";
+import mutedSpeaker from "@material-symbols/svg-400/rounded/volume_off-fill.svg?raw";
 import "@material/web/button/filled-button.js";
 import "@material/web/iconbutton/filled-tonal-icon-button.js";
 import Setup from "./Setup";
-import { defaultConfig, loadConfig, type Config } from "./config";
+import Pages, { type Page } from "./Pages";
+import { defaultConfig, loadConfig, saveConfig, type Config } from "./config";
 import "./App.css";
 
 type Phase =
+  | "loading"
   | "welcome"
   | "expanding"
   | "dimming"
   | "setup"
   | "restoring"
   | "shrinking"
+  | "branding"
   | "complete";
 
+type BrandPose = {
+  left: string;
+  top: string;
+  size: string;
+  iconWidth: string;
+  gap: string;
+  font: string;
+  hide: string;
+  dx: string;
+  dy: string;
+  scale: string;
+};
+
+const startsAtCenter: BrandPose = {
+  left: "0px",
+  top: "0px",
+  size: "28px",
+  iconWidth: "21px",
+  gap: "10px",
+  font: "18px",
+  hide: "0px",
+  dx: "0px",
+  dy: "0px",
+  scale: "1",
+};
+
+function centerBrand(): BrandPose {
+  const size = Math.min(156, Math.max(72, window.innerHeight * 0.2));
+  const iconWidth = size * 0.75;
+  const gap = (size * 10) / 28;
+  const left = (window.innerWidth - iconWidth) / 2;
+  const top = (window.innerHeight - size) / 2;
+  return {
+    left: `${left}px`,
+    top: `${top}px`,
+    size: `${size}px`,
+    iconWidth: `${iconWidth}px`,
+    gap: `${gap}px`,
+    font: `${(size * 18) / 28}px`,
+    hide: `${-(iconWidth + gap)}px`,
+    dx: `${76 - left}px`,
+    dy: `${46 - top}px`,
+    scale: String(28 / size),
+  };
+}
+
+const pages: { label: Page; icon: string }[] = [
+  { label: "Home", icon: homeIcon },
+  { label: "Library", icon: libraryIcon },
+  { label: "Stores", icon: storeIcon },
+  { label: "Settings", icon: settingsIcon },
+  { label: "Add game", icon: addIcon },
+];
+
 function App() {
-  const [phase, setPhase] = useState<Phase>("welcome");
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [page, setPage] = useState<Page>("Home");
   const [playing, setPlaying] = useState(false);
   const [config, setConfig] = useState<Config | null>(null);
+  const [brand, setBrand] = useState<BrandPose>(startsAtCenter);
+  const [brandFall, setBrandFall] = useState(false);
+  const [viewLeaving, setViewLeaving] = useState(false);
   const music = useRef<HTMLAudioElement>(null);
   const drop = useRef<HTMLDivElement>(null);
+  const pageArea = useRef<HTMLElement>(null);
+  const viewTimer = useRef<number | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     loadConfig()
       .then((loaded) => {
-        if (!cancelled) setConfig(loaded);
+        if (cancelled) return;
+        setConfig(loaded);
+        if (loaded.firstSetupCompleted) {
+          setBrand(centerBrand());
+          setBrandFall(true);
+          setPhase("branding");
+        } else {
+          setPhase("welcome");
+        }
       })
       .catch(() => {
-        if (!cancelled) setConfig(defaultConfig);
+        if (cancelled) return;
+        setConfig(defaultConfig);
+        setPhase("welcome");
       });
     return () => {
       cancelled = true;
@@ -56,11 +137,61 @@ function App() {
     setPhase("expanding");
   }
 
+  useEffect(() => {
+    if (pageArea.current) pageArea.current.scrollTop = 0;
+  }, [page]);
+
+  useEffect(
+    () => () => {
+      if (viewTimer.current) window.clearTimeout(viewTimer.current);
+    },
+    [],
+  );
+
+  function switchPage(next: Page) {
+    if (next === page) return;
+    if (viewTimer.current) window.clearTimeout(viewTimer.current);
+    setViewLeaving(true);
+    viewTimer.current = window.setTimeout(() => {
+      setPage(next);
+      setViewLeaving(false);
+      viewTimer.current = null;
+    }, 140);
+  }
+
+  function changeConfig(next: Config) {
+    setConfig(next);
+    void saveConfig(next).catch(() => {});
+  }
+
   function toggleMusic() {
     const track = music.current;
     if (!track) return;
     if (track.paused) void track.play().catch(() => setPlaying(false));
     else track.pause();
+  }
+
+  function startBranding() {
+    const rect = drop.current?.getBoundingClientRect();
+    if (rect) {
+      const size = rect.height;
+      const iconWidth = size * 0.75;
+      const gap = (size * 10) / 28;
+      setBrand({
+        left: `${rect.left}px`,
+        top: `${rect.top}px`,
+        size: `${size}px`,
+        iconWidth: `${iconWidth}px`,
+        gap: `${gap}px`,
+        font: `${(size * 18) / 28}px`,
+        hide: `${-(iconWidth + gap)}px`,
+        dx: `${76 - rect.left}px`,
+        dy: `${46 - rect.top}px`,
+        scale: String(28 / size),
+      });
+    }
+    setBrandFall(false);
+    setPhase("branding");
   }
 
   return (
@@ -92,42 +223,124 @@ function App() {
           onFinish={() => setPhase("restoring")}
         />
       )}
-      {(phase === "shrinking" || phase === "complete") && (
-        <section className="intro" role="status">
-          <h1>Setup complete</h1>
-        </section>
-      )}
-      <div className="mark" aria-hidden="true">
-        <div className="landing">
-          <div
-            className="drop"
-            ref={drop}
-            onAnimationEnd={(event) => {
-              switch (event.animationName) {
-                case "cover":
-                  setPhase("dimming");
-                  break;
-                case "soften-fill":
-                  setPhase("setup");
-                  break;
-                case "restore-fill":
-                  setPhase("shrinking");
-                  break;
-                case "uncover":
-                  setPhase("complete");
-                  break;
-              }
-            }}
-          >
-            <svg viewBox="112 64 288 384">
-              <use href="/logo.svg#droplet" />
-            </svg>
-          </div>
-          <svg className="play" viewBox="112 64 288 384">
+      {phase === "branding" && (
+        <div
+          className={`brand-intro${brandFall ? " falling" : ""}`}
+          aria-hidden="true"
+          style={
+            {
+              "--brand-left": brand.left,
+              "--brand-top": brand.top,
+              "--brand-size": brand.size,
+              "--brand-icon-width": brand.iconWidth,
+              "--brand-gap": brand.gap,
+              "--brand-font": brand.font,
+              "--brand-hide": brand.hide,
+              "--brand-dx": brand.dx,
+              "--brand-dy": brand.dy,
+              "--brand-scale": brand.scale,
+            } as CSSProperties
+          }
+          onAnimationEnd={(event) => {
+            if (event.animationName === "brand-move") setPhase("complete");
+          }}
+        >
+          <svg className="brand-mark" viewBox="112 64 288 384">
+            <use href="/logo.svg#droplet" />
             <use href="/logo.svg#play" />
           </svg>
+          <span className="brand-name">Tintcade</span>
         </div>
-      </div>
+      )}
+      {phase === "complete" && config && (
+        <div className="shell">
+          <header className="app-header">
+            <div className="brand">
+              <svg
+                className="brand-mark"
+                viewBox="112 64 288 384"
+                aria-hidden="true"
+              >
+                <use href="/logo.svg#droplet" />
+                <use href="/logo.svg#play" />
+              </svg>
+              <span className="brand-name">Tintcade</span>
+            </div>
+            {page === "Home" && (
+              <>
+                <label className="search">
+                  <SymbolIcon src={searchIcon} />
+                  <input
+                    type="search"
+                    placeholder="Search games"
+                    aria-label="Search games"
+                  />
+                </label>
+                <span className="avatar" role="img" aria-label="Profile">
+                  <SymbolIcon src={personIcon} />
+                </span>
+              </>
+            )}
+          </header>
+          <section className="page" ref={pageArea}>
+            <Pages
+              page={page}
+              leaving={viewLeaving}
+              config={config}
+              onChange={changeConfig}
+              onNavigate={switchPage}
+            />
+          </section>
+          <nav className="dock" aria-label="Main">
+            {pages.map(({ label, icon }) => (
+              <button
+                key={label}
+                type="button"
+                className="dock-item"
+                aria-label={label}
+                title={label}
+                aria-current={page === label ? "page" : undefined}
+                onClick={() => switchPage(label)}
+              >
+                <SymbolIcon src={icon} />
+              </button>
+            ))}
+          </nav>
+        </div>
+      )}
+      {phase !== "loading" && phase !== "complete" && phase !== "branding" && (
+        <div className="mark" aria-hidden="true">
+          <div className="landing">
+            <div
+              className="drop"
+              ref={drop}
+              onAnimationEnd={(event) => {
+                switch (event.animationName) {
+                  case "cover":
+                    setPhase("dimming");
+                    break;
+                  case "soften-fill":
+                    setPhase("setup");
+                    break;
+                  case "restore-fill":
+                    setPhase("shrinking");
+                    break;
+                  case "uncover":
+                    startBranding();
+                    break;
+                }
+              }}
+            >
+              <svg viewBox="112 64 288 384">
+                <use href="/logo.svg#droplet" />
+              </svg>
+            </div>
+            <svg className="play" viewBox="112 64 288 384">
+              <use href="/logo.svg#play" />
+            </svg>
+          </div>
+        </div>
+      )}
       <md-filled-tonal-icon-button
         className="sound"
         onClick={toggleMusic}

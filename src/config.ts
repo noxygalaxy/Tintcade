@@ -36,6 +36,9 @@ export type Config = {
     allGames: boolean;
     backgroundMusic: boolean;
   };
+  sound: {
+    uiSounds: boolean;
+  };
   bigPicture: {
     volume: number;
     startInBigPicture: boolean;
@@ -65,6 +68,7 @@ export const defaultConfig: Config = {
     allGames: true,
     backgroundMusic: true,
   },
+  sound: { uiSounds: false },
   bigPicture: { volume: 35, startInBigPicture: false },
   startup: {
     openAtLogin: false,
@@ -120,6 +124,7 @@ export function normalizeConfig(raw: unknown): Config {
   const appearance = record(root.appearance);
   const wallpaper = record(appearance.wallpaper);
   const home = record(root.home);
+  const sound = record(root.sound);
   const bigPicture = record(root.bigPicture);
   const startup = record(root.startup);
 
@@ -184,6 +189,9 @@ export function normalizeConfig(raw: unknown): Config {
         home.backgroundMusic,
         defaultConfig.home.backgroundMusic,
       ),
+    },
+    sound: {
+      uiSounds: bool(sound.uiSounds, defaultConfig.sound.uiSounds),
     },
     bigPicture: {
       volume: Number.isFinite(volume)
