@@ -152,9 +152,20 @@ cd src-tauri/target/release
 - [ ] Xbox app (PC Game Pass)
  
 </details>
+
+<details>
+<summary><b>8. Emulators</b></summary>
+ 
+- [ ] Nintendo Switch
+- [ ] PS1/PS2/PS3/PSP
+- [ ] Gamecube/Wii
+- [ ] Wii U
+- [ ] Other Emulators
+ 
+</details>
  
 <details>
-<summary><b>8. Later ideas</b></summary>
+<summary><b>9. Later ideas</b></summary>
  
 - [ ] Playtime tracking
 - [ ] Show games you own but haven't installed
