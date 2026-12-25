@@ -106,6 +106,7 @@ Tintcade replaces the launchers. You don't need Steam or Epic Games Launcher ins
 - [ ] Log in to Xbox app (PC Game Pass)
 - [ ] Log out and switch accounts
 - [ ] SteamGridDB support for cover art and backgrounds
+- [ ] Steam ProtonDB support to see which games launch
 - [ ] Pick an install method for a game
 - [ ] Install a game from Tintcade
 - [ ] Import a game you already have on your PC
@@ -175,7 +176,7 @@ Tintcade replaces the launchers. You don't need Steam or Epic Games Launcher ins
  
 - [ ] Playtime tracking
 - [ ] Plugins for new launchers
-- [ ] Linux support
+- [x] Linux support
 - [ ] Installer and auto-updates
 - [ ] Easier reports feature
  
