@@ -9,7 +9,7 @@ All of your launchers in one place, at your desk or on the couch.
 ![Status](https://img.shields.io/badge/status-in%20development-D3BCFD)
 ![Design](https://img.shields.io/badge/design-Material%20You-FFB1C8)
 
-<img src="https://placehold.co/1280x720/2B2150/D3BCFD?text=Placeholder" alt="Tintcade banner" width="100%" />
+<img src="public/readme/banner.webp" alt="Tintcade banner" width="100%" />
 
 </div>
 
