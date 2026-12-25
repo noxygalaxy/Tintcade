@@ -1,49 +1,112 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
+import SymbolIcon from "./SymbolIcon";
+import { useRef, useState } from "react";
+import arrow from "@material-symbols/svg-400/rounded/arrow_forward.svg?raw";
+import speaker from "@material-symbols/svg-400/rounded/volume_up.svg?raw";
+import mutedSpeaker from "@material-symbols/svg-400/rounded/volume_off.svg?raw";
+import "@material/web/button/filled-button.js";
+import "@material/web/iconbutton/filled-tonal-icon-button.js";
+import Setup from "./Setup";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+type Phase =
+  | "welcome"
+  | "expanding"
+  | "dimming"
+  | "setup"
+  | "restoring"
+  | "shrinking"
+  | "complete";
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+function App() {
+  const [phase, setPhase] = useState<Phase>("welcome");
+  const [playing, setPlaying] = useState(false);
+  const music = useRef<HTMLAudioElement>(null);
+  const drop = useRef<HTMLDivElement>(null);
+
+  function start() {
+    if (!drop.current || phase !== "welcome") return;
+    const scale =
+      (6 * Math.hypot(window.innerWidth, window.innerHeight)) /
+      drop.current.offsetWidth;
+    drop.current.style.setProperty("--cover-scale", String(scale));
+    drop.current.style.setProperty("--shrink-scale", String(scale * 0.24));
+    setPhase("expanding");
+  }
+
+  function toggleMusic() {
+    const track = music.current;
+    if (!track) return;
+    if (track.paused) void track.play().catch(() => setPlaying(false));
+    else track.pause();
   }
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
-      </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
+    <main className={`screen ${phase === "setup" ? "setup-phase" : phase}`}>
+      <audio
+        ref={music}
+        src="/assets/music/home.mp3"
+        autoPlay
+        loop
+        onLoadedMetadata={(event) => {
+          event.currentTarget.volume = 0.35;
         }}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+      />
+      {phase === "welcome" && (
+        <section className="intro" aria-labelledby="welcome-title">
+          <h1 id="welcome-title">Welcome to Tintcade</h1>
+          <md-filled-button className="start" onClick={start} trailingIcon>
+            Get Started
+            <SymbolIcon slot="icon" src={arrow} />
+          </md-filled-button>
+        </section>
+      )}
+      {phase === "setup" && <Setup onFinish={() => setPhase("restoring")} />}
+      {(phase === "shrinking" || phase === "complete") && (
+        <section className="intro" role="status">
+          <h1>Setup complete</h1>
+        </section>
+      )}
+      <div className="mark" aria-hidden="true">
+        <div className="landing">
+          <div
+            className="drop"
+            ref={drop}
+            onAnimationEnd={(event) => {
+              switch (event.animationName) {
+                case "cover":
+                  setPhase("dimming");
+                  break;
+                case "soften-fill":
+                  setPhase("setup");
+                  break;
+                case "restore-fill":
+                  setPhase("shrinking");
+                  break;
+                case "uncover":
+                  setPhase("complete");
+                  break;
+              }
+            }}
+          >
+            <svg viewBox="112 64 288 384">
+              <use href="/logo.svg#droplet" />
+            </svg>
+          </div>
+          <svg className="play" viewBox="112 64 288 384">
+            <use href="/logo.svg#play" />
+          </svg>
+        </div>
+      </div>
+      <md-filled-tonal-icon-button
+        className="sound"
+        onClick={toggleMusic}
+        aria-label={playing ? "Pause music" : "Play music"}
+        title={playing ? "Pause music" : "Play music"}
       >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
+        <SymbolIcon src={playing ? speaker : mutedSpeaker} />
+      </md-filled-tonal-icon-button>
     </main>
   );
 }

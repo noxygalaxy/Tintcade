@@ -74,10 +74,11 @@ cd src-tauri/target/release
 <summary><b>1. First window</b></summary>
  
 - [x] Pick a language and UI toolkit
-- [ ] Open an empty window
-- [ ] Static Material You theme, light and dark
-- [ ] Welcome screen
-- [ ] Set up screen (after Welcome screen)
+- [x] Open an empty window
+- [x] Static Material You theme, light and dark
+- [x] Welcome screen
+- [x] Set up screen (after Welcome screen)
+- [ ] Configuration system
 - [ ] Game grid with fake data
 - [ ] Add a game by picking its .exe
 - [ ] Launch that game

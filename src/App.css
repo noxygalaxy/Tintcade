@@ -1,116 +1,323 @@
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
+@font-face {
+  font-family: "Google Sans";
+  src: url("@fontsource-variable/google-sans/files/google-sans-latin-wght-normal.woff2")
+    format("woff2");
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
 }
 
-.logo.react:hover {
-  filter: drop-shadow(0 0 2em #61dafb);
-}
 :root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
+  color-scheme: dark;
 
-  color: #0f0f0f;
-  background-color: #f6f6f6;
+  /* Material 3 dark color roles (seed: #d3bcfd) */
+  --md-sys-color-primary: #d3bcfd;
+  --md-sys-color-on-primary: #2b2150;
+  --md-sys-color-primary-container: #4d3d7d;
+  --md-sys-color-on-primary-container: #eadcff;
+  --md-sys-color-secondary: #cbc2d9;
+  --md-sys-color-on-secondary: #332d41;
+  --md-sys-color-secondary-container: #43384f;
+  --md-sys-color-on-secondary-container: #eadff8;
+  --md-sys-color-tertiary: #efb8d0;
+  --md-sys-color-on-tertiary: #4a2538;
+  --md-sys-color-tertiary-container: #633a51;
+  --md-sys-color-on-tertiary-container: #ffd8e8;
+  --md-sys-color-error: #ffb4ab;
+  --md-sys-color-on-error: #690005;
+  --md-sys-color-error-container: #93000a;
+  --md-sys-color-on-error-container: #ffdad6;
+  --md-sys-color-surface: #16131b;
+  --md-sys-color-on-surface: #f5efff;
+  --md-sys-color-surface-variant: #4a4554;
+  --md-sys-color-on-surface-variant: #d3c9df;
+  --md-sys-color-outline: #998fa5;
+  --md-sys-color-outline-variant: #504858;
+  --md-sys-color-surface-container-lowest: #100d15;
+  --md-sys-color-surface-container-low: #1d1a23;
+  --md-sys-color-surface-container: #221e2a;
+  --md-sys-color-surface-container-high: #302a37;
+  --md-sys-color-surface-container-highest: #3b3442;
+  --md-sys-color-inverse-surface: #f5efff;
+  --md-sys-color-inverse-on-surface: #322e3a;
+  --md-sys-color-inverse-primary: #6650a4;
+  --md-sys-color-scrim: #000000;
+  --md-sys-color-shadow: #000000;
 
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
+  /* Material 3 shape roles */
+  --md-sys-shape-corner-extra-small: 4px;
+  --md-sys-shape-corner-small: 8px;
+  --md-sys-shape-corner-medium: 12px;
+  --md-sys-shape-corner-large: 16px;
+  --md-sys-shape-corner-extra-large: 28px;
+  --md-sys-shape-corner-full: 9999px;
+
+  /* Typography */
+  --md-ref-typeface-plain: "Google Sans", sans-serif;
+  --md-ref-typeface-brand: "Google Sans", sans-serif;
+  --md-sys-typescale-body-large-font: "Google Sans", sans-serif;
+  --md-sys-typescale-body-medium-font: "Google Sans", sans-serif;
+  --md-sys-typescale-label-large-font: "Google Sans", sans-serif;
+  --md-sys-typescale-title-medium-font: "Google Sans", sans-serif;
+
+  font-family: "Google Sans", Roboto, "Segoe UI", system-ui, sans-serif;
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-surface);
 }
 
-.container {
+* {
+  box-sizing: border-box;
+}
+body {
   margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
 }
-
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
-
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
-
-.row {
-  display: flex;
-  justify-content: center;
-}
-
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
-
-a:hover {
-  color: #535bf2;
-}
-
-h1 {
-  text-align: center;
-}
-
-input,
 button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
-
-button {
+  font: inherit;
   cursor: pointer;
 }
-
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
+button:focus-visible {
+  outline: 3px solid var(--md-sys-color-primary);
+  outline-offset: 2px;
 }
 
-input,
-button {
-  outline: none;
+.screen {
+  --mark-height: clamp(72px, 20vh, 156px);
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: var(--md-sys-color-surface);
 }
 
-#greet-input {
-  margin-right: 5px;
+.mark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: var(--mark-height);
+  aspect-ratio: 3 / 4;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
+.intro {
+  position: absolute;
+  inset-inline: 16px;
+  top: calc(50% + var(--mark-height) / 2 + clamp(16px, 4vh, 32px));
+  text-align: center;
+}
+h1 {
+  margin: 0;
+  color: var(--md-sys-color-on-surface);
+  font-size: clamp(26px, 4vw, 40px);
+  font-weight: 450;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+}
+
+.start {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-top: clamp(12px, 3vh, 24px);
+  --md-filled-button-container-height: 48px;
+  --md-filled-button-container-shape: var(--md-sys-shape-corner-full);
+  --md-filled-button-container-color: var(--md-sys-color-primary);
+  --md-filled-button-label-text-color: var(--md-sys-color-on-primary);
+  --md-filled-button-label-text-font: "Google Sans", sans-serif;
+  --md-filled-button-label-text-size: 15px;
+  --md-filled-button-label-text-weight: 600;
+  --md-filled-button-icon-color: var(--md-sys-color-on-primary);
+  --md-filled-button-icon-size: 22px;
+  --md-filled-button-leading-space: 24px;
+  --md-filled-button-trailing-space: 24px;
+  --md-filled-button-with-leading-icon-leading-space: 20px;
+  --md-filled-button-with-trailing-icon-trailing-space: 18px;
+  --md-filled-button-disabled-container-color: var(
+    --md-sys-color-surface-container-highest
+  );
+  --md-filled-button-disabled-label-text-color: var(
+    --md-sys-color-on-surface-variant
+  );
+  --md-filled-button-disabled-icon-color: var(
+    --md-sys-color-on-surface-variant
+  );
+  --md-filled-button-disabled-container-opacity: 1;
+  --md-filled-button-disabled-label-text-opacity: 0.6;
+  --md-filled-button-disabled-icon-opacity: 0.6;
+  --md-filled-button-hover-state-layer-color: var(--md-sys-color-on-primary);
+  --md-filled-button-pressed-state-layer-color: var(--md-sys-color-on-primary);
+  --md-filled-button-hover-state-layer-opacity: 0;
+  --md-filled-button-pressed-state-layer-opacity: 0;
+  --md-filled-button-container-elevation: 0;
+  --md-filled-button-hover-container-elevation: 0;
+  --md-filled-button-focus-container-elevation: 0;
+  --md-filled-button-pressed-container-elevation: 0;
+  --md-filled-button-disabled-container-elevation: 0;
+}
+
+.landing,
+.drop,
+.mark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.landing {
+  animation: land 900ms both;
+}
+.play {
+  position: absolute;
+  inset: 0;
+  animation: reveal 280ms 900ms ease-out both;
+}
+.play use {
+  transition: opacity 240ms ease-out;
+}
+.screen {
+  --setup-fill-opacity: 0.05;
+}
+.screen:is(.expanding, .dimming, .setup-phase, .restoring, .shrinking) .drop {
+  transform-origin: 50% 63%;
+  transform: scale(var(--cover-scale));
+}
+.screen:is(.expanding, .dimming, .setup-phase) .play use {
+  opacity: 0;
+}
+.restoring .play use {
+  transition-duration: 650ms;
+}
+.expanding .drop {
+  animation: cover 850ms cubic-bezier(0.83, 0, 0.17, 1) both;
+}
+.dimming .drop {
+  animation: soften-fill 1s ease-in-out both;
+}
+.setup-phase .drop {
+  opacity: var(--setup-fill-opacity);
+}
+.restoring .drop {
+  animation: restore-fill 700ms ease-in-out both;
+}
+.shrinking .drop {
+  animation: uncover 800ms linear both;
+}
+.setup {
+  z-index: 1;
+}
+.sound {
+  z-index: 2;
+}
+
+.sound {
+  position: absolute;
+  right: 24px;
+  bottom: 24px;
+  --md-filled-tonal-icon-button-container-width: 48px;
+  --md-filled-tonal-icon-button-container-height: 48px;
+  --md-filled-tonal-icon-button-container-color: var(
+    --md-sys-color-secondary-container
+  );
+  --md-filled-tonal-icon-button-icon-color: var(
+    --md-sys-color-on-secondary-container
+  );
+  --md-filled-tonal-icon-button-icon-size: 22px;
+  --md-filled-tonal-icon-button-hover-state-layer-opacity: 0;
+  --md-filled-tonal-icon-button-pressed-state-layer-opacity: 0;
+}
+.symbol-icon {
+  display: inline-flex;
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.symbol-icon svg {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+.screen:is(.expanding, .dimming, .restoring, .shrinking) .sound {
+  visibility: hidden;
+}
+
+@keyframes land {
+  0% {
+    transform: translateY(-85vh) scale(0.84, 1.14);
+    animation-timing-function: cubic-bezier(0.47, 0, 0.82, 0.55);
   }
-
-  a:hover {
-    color: #24c8db;
+  72% {
+    transform: translateY(3%) scale(1.06, 0.94);
+    animation-timing-function: ease-out;
   }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
+  88% {
+    transform: translateY(-1%) scale(0.99, 1.01);
   }
-  button:active {
-    background-color: #0f0f0f69;
+  100% {
+    transform: none;
+  }
+}
+@keyframes reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes cover {
+  from {
+    transform: scale(1);
+  }
+  to {
+    transform: scale(var(--cover-scale));
+  }
+}
+@keyframes soften-fill {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: var(--setup-fill-opacity);
+  }
+}
+
+@keyframes restore-fill {
+  from {
+    opacity: var(--setup-fill-opacity);
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes uncover {
+  0% {
+    transform: scale(var(--cover-scale));
+    animation-timing-function: linear;
+  }
+  10% {
+    transform: scale(var(--shrink-scale));
+    animation-timing-function: cubic-bezier(0.2, 0, 0, 1);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@media (max-height: 400px) {
+  .mark {
+    top: 35%;
+  }
+  .intro {
+    top: calc(35% + var(--mark-height) / 2 + 12px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing,
+  .play {
+    animation: none;
+  }
+  .play use {
+    transition: none;
+  }
+  .screen .drop {
+    animation-duration: 1ms;
   }
 }
