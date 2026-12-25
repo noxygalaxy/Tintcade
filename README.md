@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="public/logo.svg" alt="Tintcade logo" width="128" />
+<img src="public/icon.svg" alt="Tintcade icon" width="128" />
 
 # Tintcade
 
