@@ -5,6 +5,7 @@ import chevron from "@material-symbols/svg-400/rounded/keyboard_arrow_down.svg?r
 import check from "@material-symbols/svg-400/rounded/check.svg?raw";
 import upload from "@material-symbols/svg-400/rounded/upload.svg?raw";
 import SymbolIcon from "./SymbolIcon";
+import type { AppearanceConfig } from "./config";
 import { useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 
@@ -25,42 +26,37 @@ const games: Game[] = [
 
 export function Toggle({
   label,
-  initial = false,
+  checked,
   onChange,
 }: {
   label: string;
-  initial?: boolean;
-  onChange?: (selected: boolean) => void;
+  checked: boolean;
+  onChange: (selected: boolean) => void;
 }) {
-  const [selected, setSelected] = useState(initial);
   return (
     <label className="setting-row toggle-row">
       <span>{label}</span>
       <md-switch
         aria-label={label}
         icons
-        selected={selected}
-        onChange={(event) => {
-          setSelected(event.currentTarget.selected);
-          onChange?.(event.currentTarget.selected);
-        }}
+        selected={checked}
+        onChange={(event) => onChange(event.currentTarget.selected)}
       />
     </label>
   );
 }
 
-export function Choice({
+export function Choice<T extends string>({
   label,
   options,
-  initial,
+  value,
   onChange,
 }: {
   label: string;
-  options: string[];
-  initial: string;
-  onChange?: (value: string) => void;
+  options: readonly T[];
+  value: T;
+  onChange: (value: T) => void;
 }) {
-  const [value, setValue] = useState(initial);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -84,9 +80,8 @@ export function Choice({
     };
   }, [open]);
 
-  function choose(option: string) {
-    setValue(option);
-    onChange?.(option);
+  function choose(option: T) {
+    onChange(option);
     setOpen(false);
     button.current?.focus();
   }
@@ -142,14 +137,20 @@ export function Choice({
 export function Library({
   stores,
   active,
+  hideUninstalled,
+  hideTools,
+  onHideUninstalledChange,
+  onHideToolsChange,
 }: {
   stores: string[];
   active: boolean;
+  hideUninstalled: boolean;
+  hideTools: boolean;
+  onHideUninstalledChange: (selected: boolean) => void;
+  onHideToolsChange: (selected: boolean) => void;
 }) {
   const library = games.filter((game) => stores.includes(game.store));
   const [count, setCount] = useState(0);
-  const [hideMissing, setHideMissing] = useState(false);
-  const [hideTools, setHideTools] = useState(false);
   useEffect(() => {
     if (!active || count >= library.length) return;
     const timer = window.setTimeout(() => setCount(count + 1), 420);
@@ -157,7 +158,8 @@ export function Library({
   }, [active, count, library.length]);
   const synced = library.slice(0, count);
   const visible = synced.filter(
-    (game) => (!hideMissing || game.installed) && (!hideTools || !game.tool),
+    (game) =>
+      (!hideUninstalled || game.installed) && (!hideTools || !game.tool),
   );
   return (
     <>
@@ -182,23 +184,30 @@ export function Library({
           </li>
         )}
       </ul>
-      <Toggle label="Hide uninstalled games" onChange={setHideMissing} />
-      <Toggle label="Hide tools" onChange={setHideTools} />
+      <Toggle
+        label="Hide uninstalled games"
+        checked={hideUninstalled}
+        onChange={onHideUninstalledChange}
+      />
+      <Toggle label="Hide tools" checked={hideTools} onChange={onHideToolsChange} />
     </>
   );
 }
 
-export function Appearance() {
-  const [theme, setTheme] = useState("System");
-  const [source, setSource] = useState("Wallpaper");
-  const [custom, setCustom] = useState("#a4dfcd");
-  const [wallpaper, setWallpaper] = useState({
-    color: "#d3bcfd",
-    name: "Sample wallpaper",
-  });
+export function Appearance({
+  value,
+  onChange,
+}: {
+  value: AppearanceConfig;
+  onChange: (value: AppearanceConfig) => void;
+}) {
   const [error, setError] = useState("");
   const latestFile = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
+
+  function update(patch: Partial<AppearanceConfig>) {
+    onChange({ ...value, ...patch });
+  }
 
   async function sampleWallpaper(file: File | undefined) {
     const request = ++latestFile.current;
@@ -216,7 +225,9 @@ export function Appearance() {
       if (!context) throw new Error();
       context.drawImage(image, 0, 0, 1, 1);
       const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
-      setWallpaper({ color: `rgb(${r}, ${g}, ${b})`, name: file.name });
+      update({
+        wallpaper: { color: `rgb(${r}, ${g}, ${b})`, name: file.name },
+      });
     } catch {
       if (request === latestFile.current)
         setError("Choose a readable wallpaper image.");
@@ -230,20 +241,20 @@ export function Appearance() {
       <Choice
         label="Theme"
         options={["Light", "Dark", "System"]}
-        initial={theme}
-        onChange={setTheme}
+        value={value.theme}
+        onChange={(theme) => update({ theme })}
       />
       <Choice
         label="Accent source"
         options={["Wallpaper", "Custom color"]}
-        initial={source}
-        onChange={setSource}
+        value={value.accentSource}
+        onChange={(accentSource) => update({ accentSource })}
       />
-      {source === "Wallpaper" && (
+      {value.accentSource === "Wallpaper" && (
         <div className="setting-row file-picker">
           <span className="file-picker-text">
             <span>Wallpaper image</span>
-            <small>{wallpaper.name}</small>
+            <small>{value.wallpaper.name}</small>
           </span>
           <input
             ref={fileInput}
@@ -262,35 +273,39 @@ export function Appearance() {
           </md-filled-tonal-button>
         </div>
       )}
-      {error && source === "Wallpaper" && (
+      {error && value.accentSource === "Wallpaper" && (
         <small className="form-error" role="alert">
           {error}
         </small>
       )}
-      {source === "Custom color" && (
+      {value.accentSource === "Custom color" && (
         <label className="setting-row color-picker">
           <span>Accent color</span>
           <input
             type="color"
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
+            value={value.customColor}
+            onChange={(e) => update({ customColor: e.target.value })}
           />
         </label>
       )}
       <div
         className="theme-preview"
-        data-theme={theme}
+        data-theme={value.theme}
         style={
           {
             "--preview-accent":
-              source === "Wallpaper" ? wallpaper.color : custom,
+              value.accentSource === "Wallpaper"
+                ? value.wallpaper.color
+                : value.customColor,
           } as CSSProperties
         }
       >
         <strong>Library preview</strong>
         <span>
           {" "}
-          {source === "Wallpaper" ? wallpaper.name : "Custom accent"}
+          {value.accentSource === "Wallpaper"
+            ? value.wallpaper.name
+            : "Custom accent"}
         </span>
         <div className="preview-tiles" aria-hidden="true">
           <i />
@@ -302,10 +317,21 @@ export function Appearance() {
   );
 }
 
-export function BigPicture({ active }: { active: boolean }) {
+export function BigPicture({
+  active,
+  volume,
+  startInBigPicture,
+  onVolumeChange,
+  onStartInBigPictureChange,
+}: {
+  active: boolean;
+  volume: number;
+  startInBigPicture: boolean;
+  onVolumeChange: (volume: number) => void;
+  onStartInBigPictureChange: (selected: boolean) => void;
+}) {
   const [testing, setTesting] = useState(false);
   const [status, setStatus] = useState("");
-  const [volume, setVolume] = useState(35);
   useEffect(() => {
     if (!active || !testing) return;
     function read() {
@@ -380,12 +406,16 @@ export function BigPicture({ active }: { active: boolean }) {
             max="100"
             value={volume}
             onChange={(event) =>
-              setVolume(event.currentTarget.valueAsNumber)
+              onVolumeChange(event.currentTarget.valueAsNumber)
             }
           />
         </span>
       </label>
-      <Toggle label="Start in Big Picture" />
+      <Toggle
+        label="Start in Big Picture"
+        checked={startInBigPicture}
+        onChange={onStartInBigPictureChange}
+      />
     </>
   );
 }

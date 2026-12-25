@@ -4,6 +4,7 @@ import store from "@material-symbols/svg-400/rounded/storefront.svg?raw";
 import { Appearance, BigPicture, Choice, Library, Toggle } from "./SetupSteps";
 import check from "@material-symbols/svg-400/rounded/check.svg?raw";
 import arrow from "@material-symbols/svg-400/rounded/arrow_forward.svg?raw";
+import { saveConfig, type Config } from "./config";
 import "@material/web/button/filled-button.js";
 import "@material/web/button/text-button.js";
 import "./Setup.css";
@@ -41,15 +42,50 @@ const steps = [
   },
 ];
 
-export default function Setup({ onFinish }: { onFinish: () => void }) {
+const tileSizes = ["Small", "Medium", "Large"] as const;
+const launchBehaviors = [
+  "Keep launcher open",
+  "Minimize launcher",
+  "Hide in tray",
+] as const;
+
+export default function Setup({
+  config,
+  onChange,
+  onFinish,
+}: {
+  config: Config;
+  onChange: (config: Config) => void;
+  onFinish: () => void;
+}) {
   const [step, setStep] = useState(0);
-  const [stores, setStores] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const heading = useRef<HTMLHeadingElement>(null);
   const current = steps[step];
+  const stores = config.accounts.stores;
 
   useEffect(() => {
     heading.current?.focus();
   }, [step]);
+
+  function update(patch: Partial<Config>) {
+    onChange({ ...config, ...patch });
+  }
+
+  async function finish() {
+    setSaving(true);
+    setSaveError("");
+    try {
+      onChange(await saveConfig({ ...config, firstSetupCompleted: true }));
+      onFinish();
+    } catch (error) {
+      setSaveError(
+        error instanceof Error ? error.message : String(error),
+      );
+      setSaving(false);
+    }
+  }
 
   return (
     <section className="setup" aria-label="Launcher setup">
@@ -76,11 +112,13 @@ export default function Setup({ onFinish }: { onFinish: () => void }) {
                   className="account-card"
                   aria-pressed={connected}
                   onClick={() =>
-                    setStores((current) =>
-                      current.includes(name)
-                        ? current.filter((store) => store !== name)
-                        : [...current, name],
-                    )
+                    update({
+                      accounts: {
+                        stores: connected
+                          ? stores.filter((store) => store !== name)
+                          : [...stores, name],
+                      },
+                    })
                   }
                 >
                   <SymbolIcon src={connected ? check : store} />
@@ -101,53 +139,126 @@ export default function Setup({ onFinish }: { onFinish: () => void }) {
               key={stores.join("-")}
               stores={stores}
               active={step === 1}
+              hideUninstalled={config.library.hideUninstalled}
+              hideTools={config.library.hideTools}
+              onHideUninstalledChange={(hideUninstalled) =>
+                update({ library: { ...config.library, hideUninstalled } })
+              }
+              onHideToolsChange={(hideTools) =>
+                update({ library: { ...config.library, hideTools } })
+              }
             />
           </div>
           <div hidden={step !== 2}>
-            <Appearance />
+            <Appearance
+              value={config.appearance}
+              onChange={(appearance) => update({ appearance })}
+            />
           </div>
           <div hidden={step !== 3}>
             <Choice
               label="Tile size"
-              options={["Small", "Medium", "Large"]}
-              initial="Medium"
+              options={tileSizes}
+              value={config.home.tileSize}
+              onChange={(tileSize) =>
+                update({ home: { ...config.home, tileSize } })
+              }
             />
-            <Toggle label="Recently played row" initial />
-            <Toggle label="Favorites row" initial />
-            <Toggle label="All games row" initial />
-            <Toggle label="Background music" initial />
+            <Toggle
+              label="Recently played row"
+              checked={config.home.recentlyPlayed}
+              onChange={(recentlyPlayed) =>
+                update({ home: { ...config.home, recentlyPlayed } })
+              }
+            />
+            <Toggle
+              label="Favorites row"
+              checked={config.home.favorites}
+              onChange={(favorites) =>
+                update({ home: { ...config.home, favorites } })
+              }
+            />
+            <Toggle
+              label="All games row"
+              checked={config.home.allGames}
+              onChange={(allGames) =>
+                update({ home: { ...config.home, allGames } })
+              }
+            />
+            <Toggle
+              label="Background music"
+              checked={config.home.backgroundMusic}
+              onChange={(backgroundMusic) =>
+                update({ home: { ...config.home, backgroundMusic } })
+              }
+            />
           </div>
           <div hidden={step !== 4}>
-            <BigPicture active={step === 4} />
+            <BigPicture
+              active={step === 4}
+              volume={config.bigPicture.volume}
+              startInBigPicture={config.bigPicture.startInBigPicture}
+              onVolumeChange={(volume) =>
+                update({ bigPicture: { ...config.bigPicture, volume } })
+              }
+              onStartInBigPictureChange={(startInBigPicture) =>
+                update({
+                  bigPicture: { ...config.bigPicture, startInBigPicture },
+                })
+              }
+            />
           </div>
           <div hidden={step !== 5}>
-            <Toggle label="Open when the computer starts" />
-            <Toggle label="Minimize to tray" />
+            <Toggle
+              label="Open when the computer starts"
+              checked={config.startup.openAtLogin}
+              onChange={(openAtLogin) =>
+                update({ startup: { ...config.startup, openAtLogin } })
+              }
+            />
+            <Toggle
+              label="Minimize to tray"
+              checked={config.startup.minimizeToTray}
+              onChange={(minimizeToTray) =>
+                update({ startup: { ...config.startup, minimizeToTray } })
+              }
+            />
             <Choice
               label="When a game launches"
-              options={[
-                "Keep launcher open",
-                "Minimize launcher",
-                "Hide in tray",
-              ]}
-              initial="Minimize launcher"
+              options={launchBehaviors}
+              value={config.startup.whenGameLaunches}
+              onChange={(whenGameLaunches) =>
+                update({ startup: { ...config.startup, whenGameLaunches } })
+              }
             />
           </div>
         </div>
         <footer>
-          <small>Preview settings · This session only</small>
+          {saveError ? (
+            <small className="form-error" role="alert">
+              Could not save settings: {saveError}
+            </small>
+          ) : (
+            <small>
+              {saving ? "Saving settings…" : "Settings save when you finish"}
+            </small>
+          )}
           <div className="setup-actions">
             {step > 0 && (
-              <md-text-button className="back" onClick={() => setStep(step - 1)}>
+              <md-text-button
+                className="back"
+                disabled={saving}
+                onClick={() => setStep(step - 1)}
+              >
                 Back
               </md-text-button>
             )}
             <md-filled-button
               className="start"
-              disabled={step === 0 && stores.length === 0}
+              disabled={saving || (step === 0 && stores.length === 0)}
               trailingIcon
               onClick={() =>
-                step === steps.length - 1 ? onFinish() : setStep(step + 1)
+                step === steps.length - 1 ? void finish() : setStep(step + 1)
               }
             >
               {step === steps.length - 1 ? "Finish" : "Next"}
@@ -165,7 +276,7 @@ export default function Setup({ onFinish }: { onFinish: () => void }) {
               aria-label={`Step ${index + 1}: ${label}`}
               title={label}
               aria-current={index === step ? "step" : undefined}
-              disabled={index > 0 && !stores.length}
+              disabled={saving || (index > 0 && !stores.length)}
               onClick={() => setStep(index)}
             />
           ))}

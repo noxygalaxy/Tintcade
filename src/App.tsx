@@ -1,11 +1,12 @@
 import SymbolIcon from "./SymbolIcon";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import arrow from "@material-symbols/svg-400/rounded/arrow_forward.svg?raw";
 import speaker from "@material-symbols/svg-400/rounded/volume_up.svg?raw";
 import mutedSpeaker from "@material-symbols/svg-400/rounded/volume_off.svg?raw";
 import "@material/web/button/filled-button.js";
 import "@material/web/iconbutton/filled-tonal-icon-button.js";
 import Setup from "./Setup";
+import { defaultConfig, loadConfig, type Config } from "./config";
 import "./App.css";
 
 type Phase =
@@ -20,8 +21,30 @@ type Phase =
 function App() {
   const [phase, setPhase] = useState<Phase>("welcome");
   const [playing, setPlaying] = useState(false);
+  const [config, setConfig] = useState<Config | null>(null);
   const music = useRef<HTMLAudioElement>(null);
   const drop = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadConfig()
+      .then((loaded) => {
+        if (!cancelled) setConfig(loaded);
+      })
+      .catch(() => {
+        if (!cancelled) setConfig(defaultConfig);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const track = music.current;
+    if (!track || !config) return;
+    track.volume = config.bigPicture.volume / 100;
+    if (!config.home.backgroundMusic) track.pause();
+  }, [config]);
 
   function start() {
     if (!drop.current || phase !== "welcome") return;
@@ -62,7 +85,13 @@ function App() {
           </md-filled-button>
         </section>
       )}
-      {phase === "setup" && <Setup onFinish={() => setPhase("restoring")} />}
+      {phase === "setup" && config && (
+        <Setup
+          config={config}
+          onChange={setConfig}
+          onFinish={() => setPhase("restoring")}
+        />
+      )}
       {(phase === "shrinking" || phase === "complete") && (
         <section className="intro" role="status">
           <h1>Setup complete</h1>

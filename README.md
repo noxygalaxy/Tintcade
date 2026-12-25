@@ -78,7 +78,7 @@ cd src-tauri/target/release
 - [x] Static Material You theme, light and dark
 - [x] Welcome screen
 - [x] Set up screen (after Welcome screen)
-- [ ] Configuration system
+- [x] Configuration system
 - [ ] Game grid with fake data
 - [ ] Add a game by picking its .exe
 - [ ] Launch that game
