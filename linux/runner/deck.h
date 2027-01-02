@@ -14,6 +14,8 @@
 #include <string>
 #include <vector>
 
+#include "steam_process.h"
+
 namespace deck {
 
 inline constexpr int kVendor = 0x28de;
@@ -155,16 +157,6 @@ class State {
   bool down_[std::size(kButtons)] = {};
   int at_[std::size(kAxes)] = {};
 };
-
-inline bool steam_runs() {
-  g_autofree gchar* path =
-      g_build_filename(g_get_home_dir(), ".steam", "steam.pid", nullptr);
-  std::string pid, name;
-  std::ifstream pid_file(path);
-  if (!std::getline(pid_file, pid) || pid.empty()) return false;
-  std::ifstream name_file("/proc/" + pid + "/comm");
-  return std::getline(name_file, name) && name == "steam";
-}
 
 inline std::string device() {
   if (!steam_runs()) return "";

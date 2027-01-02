@@ -7,20 +7,22 @@ class SteamCleanupReport {
   final int removed;
 }
 
+Iterable<int> _steamPids() sync* {
+  try {
+    for (final entity in Directory('/proc').listSync()) {
+      final pid = int.tryParse(entity.path.split('/').last);
+      if (pid == null) continue;
+      var comm = '';
+      try {
+        comm = File('${entity.path}/comm').readAsStringSync().trim();
+      } catch (_) {}
+      if (comm == 'steam' || comm.startsWith('steamwebhelper')) yield pid;
+    }
+  } catch (_) {}
+}
+
 bool _steamProcessRunning() {
-  if (Platform.isLinux) {
-    try {
-      for (final entity in Directory('/proc').listSync()) {
-        final name = entity.path.split('/').last;
-        if (int.tryParse(name) == null) continue;
-        try {
-          final comm = File('${entity.path}/comm').readAsStringSync().trim();
-          if (comm == 'steam' || comm.startsWith('steamwebhelper')) return true;
-        } catch (_) {}
-      }
-    } catch (_) {}
-    return false;
-  }
+  if (Platform.isLinux) return _steamPids().isNotEmpty;
   try {
     if (Platform.isWindows) {
       final result = Process.runSync('tasklist', ['/FI', 'IMAGENAME eq steam.exe']);

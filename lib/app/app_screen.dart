@@ -26,6 +26,7 @@ import '../epic.dart';
 import '../game_library.dart';
 import '../game_mode.dart';
 import '../game_mode_start.dart' show switchToDesktop, switchToSteam;
+import '../l10n/l10n.dart' show words;
 import '../notifications.dart';
 import '../pages.dart';
 import '../pages/dialogs/steam_login_dialog.dart';
@@ -33,9 +34,10 @@ import '../pages/reader.dart';
 import '../play_request.dart';
 import '../platform.dart'
     show errorText, listenToWindow, setTray, trimMemory;
+import '../tray.dart';
 import '../setup.dart';
 import '../speed_limit.dart';
-import '../game_action.dart' show anyGameActive, gameSessions;
+import '../game_action.dart' show anyGameActive, gameSessions, runningGames;
 import '../steam.dart';
 import '../steam_deck.dart' show ownSession, saveBattery, steamSession;
 import '../theme/access.dart';
@@ -156,12 +158,17 @@ class _AppScreenState extends State<AppScreen> {
       onClosed: _onWindowClosed,
       onShown: _onWindowShown,
       onQuit: _quit,
+      onPage: (page) => askedPage.value = page,
+      onRequest: runGameRequest,
     );
+    askedPage.addListener(_openAskedPage);
     backgroundWork.addListener(_quitWhenIdle);
     pluginGamesChanged.addListener(_reloadLibrary);
     playtimeStore.addListener(_showPlaytimes);
     otherSound.addListener(_syncMusic);
     gameSessions.addListener(_syncMusic);
+    gameSessions.addListener(_refreshTray);
+    SteamOverlaySession.recording.addListener(_refreshTray);
     windowClosed.value = false;
     couchMode.value = false;
     HardwareKeyboard.instance.addHandler(_onKey);
@@ -748,7 +755,8 @@ class _AppScreenState extends State<AppScreen> {
     setState(() => _phase = next);
     _pinProgress();
     if (next == Phase.complete) {
-      if (_config?.startup.minimizeToTray ?? false) unawaited(setTray(true));
+      unawaited(_refreshTray());
+      _openAskedPage();
       unawaited(_prepareSteamClient());
     }
     if (next == Phase.loadingFade) {
@@ -878,8 +886,53 @@ class _AppScreenState extends State<AppScreen> {
     return true;
   }
 
+  void _openAskedPage() {
+    final page = askedPage.value;
+    if (page == null || !mounted || _phase != Phase.complete) return;
+    askedPage.value = null;
+    if (page == couchModePage) return _setCouchMode(true);
+    setState(() => _profileOpen = false);
+    _navigate(page);
+  }
+
+  (List<Game>, Config, String, String, bool?)? _trayFor;
+  String? _trayMenu;
+
+  String _trayText() => trayMenu(
+        _shownGames(),
+        _config!,
+        running: runningGames,
+        recording: SteamOverlaySession.recording.value,
+      );
+
+  Future<void> _refreshTray() async {
+    final config = _config;
+    if (_phase != Phase.complete ||
+        config == null ||
+        !config.startup.minimizeToTray) {
+      return;
+    }
+    final now = (
+      _shownGames(),
+      config,
+      words.language,
+      runningGames.map(playKey).join(' '),
+      SteamOverlaySession.recording.value,
+    );
+    if (now == _trayFor) return;
+    _trayFor = now;
+    final menu = _trayText();
+    if (menu == _trayMenu) return;
+    _trayMenu = menu;
+    await showTray(menu);
+  }
+
   Future<void> _setTray(bool on) async {
-    if (await setTray(on) || !on || !mounted) return;
+    _trayFor = null;
+    _trayMenu = null;
+    if (!on) return unawaited(setTray(null));
+    final menu = _trayMenu = _trayText();
+    if (await showTray(menu) || !mounted) return;
     notifications.notify(
       title: 'No system tray',
       body: 'Your desktop does not show tray icons, '
@@ -971,6 +1024,7 @@ class _AppScreenState extends State<AppScreen> {
   @override
   void dispose() {
     insidePages.host = null;
+    askedPage.removeListener(_openAskedPage);
     _stopPlaying();
     appHistory.leave(this);
     steamClient.removeListener(_checkSteamClient);
@@ -989,6 +1043,8 @@ class _AppScreenState extends State<AppScreen> {
     playtimeStore.removeListener(_showPlaytimes);
     otherSound.removeListener(_syncMusic);
     gameSessions.removeListener(_syncMusic);
+    gameSessions.removeListener(_refreshTray);
+    SteamOverlaySession.recording.removeListener(_refreshTray);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _fadeTimer?.cancel();
     _pageTimer?.cancel();
@@ -1001,7 +1057,9 @@ class _AppScreenState extends State<AppScreen> {
   Widget build(BuildContext context) {
     followConfig(_config);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _syncMusic();
+      if (!mounted) return;
+      _syncMusic();
+      unawaited(_refreshTray());
     });
     final reduced = MediaQuery.of(context).disableAnimations;
     return LayoutBuilder(

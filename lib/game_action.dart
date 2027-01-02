@@ -20,6 +20,9 @@ enum _Phase { starting, running, stopping }
 const _killDelay = Duration(seconds: 3);
 
 class _Session {
+  _Session(this.game);
+
+  final Game game;
   final phase = ValueNotifier(_Phase.starting);
   final killReady = ValueNotifier(false);
   GameProcess? process;
@@ -48,16 +51,35 @@ int get activeGameCount => _sessions.value.length;
 bool get canCloseGames =>
     _sessions.value.values.any((session) => session.process != null);
 
+List<Game> get runningGames => [
+      for (final session in _sessions.value.values)
+        if (session.process != null) session.game,
+    ];
+
+Future<void> forceKillGame(Game game) async {
+  final session = _sessions.value[_sessionKey(game)];
+  if (session?.process case final process?) {
+    await _closeGame(session!, process, force: true);
+  }
+}
+
 Future<void> closeGames() => Future.wait([
       for (final session in _sessions.value.values)
         if (session.process case final process?) _closeGame(session, process),
     ]);
 
-Future<void> _closeGame(_Session session, GameProcess process) async {
+Future<void> _closeGame(
+  _Session session,
+  GameProcess process, {
+  bool force = false,
+}) async {
   session.phase.value = _Phase.stopping;
   session.startKillDelay();
   try {
-    await process.close();
+    if (!force) return await process.close();
+    if (!await process.signal(true) && _sessions.value.containsValue(session)) {
+      throw PlatformExceptionText('Could not signal the game process.');
+    }
   } catch (error) {
     notifications.notify(
       title: 'Could not close the game',
@@ -149,7 +171,7 @@ class GameAction extends StatelessWidget {
 
   Future<void> _start(BuildContext context) async {
     if (_sessions.value.containsKey(_key)) return;
-    final session = _Session();
+    final session = _Session(game);
     _sessions.value = {..._sessions.value, _key: session};
     backgroundWork.set(session, true);
     if (game.steamOwner case final owner?) {
@@ -188,6 +210,7 @@ class GameAction extends StatelessWidget {
       }
       session.process = process;
       session.phase.value = _Phase.running;
+      _sessions.value = {..._sessions.value};
       final counted = countPlaytime(game, process);
       try {
         await process.exited;

@@ -179,6 +179,27 @@ Future<GameProcess> followSteamGame(
   });
 }
 
+enum SteamRequest {
+  open,
+  openWithBrowser(browser: true),
+  restart(restarts: true),
+  restartWithBrowser(restarts: true, browser: true),
+  close(closes: true),
+  kill(closes: true);
+
+  const SteamRequest({
+    this.restarts = false,
+    this.browser = false,
+    this.closes = false,
+  });
+
+  final bool restarts;
+  final bool browser;
+  final bool closes;
+}
+
+const _keepBrowser = 'TINTCADE_KEEP_STEAM_BROWSER';
+
 class SteamClientStatus {
   const SteamClientStatus({this.message, this.progress, this.error});
 
@@ -212,6 +233,7 @@ class SteamClient extends ValueNotifier<SteamClientStatus> {
     )? installer,
     bool Function()? processRunning,
     bool Function()? gameRunning,
+    Iterable<int> Function()? processes,
     Directory? stateDir,
     Future<bool> Function()? browserOff,
   })  : home = home ??
@@ -225,6 +247,7 @@ class SteamClient extends ValueNotifier<SteamClientStatus> {
                   cancelled: cancelled,
                 )),
         _processRunning = processRunning ?? _steamProcessRunning,
+        _processes = processes ?? _steamPids,
         _gameRunning = gameRunning ?? _steamGameProcessRunning,
         stateDir = stateDir ?? configDir(),
         _browserOff = browserOff ?? (() async => false),
@@ -241,6 +264,7 @@ class SteamClient extends ValueNotifier<SteamClientStatus> {
   ) _installer;
   final bool Function() _processRunning;
   final bool Function() _gameRunning;
+  final Iterable<int> Function() _processes;
   final Future<bool> Function() _browserOff;
 
   bool _enabled = false;
@@ -374,6 +398,7 @@ class SteamClient extends ValueNotifier<SteamClientStatus> {
     required String source,
     bool silent = false,
     bool login = false,
+    bool browser = false,
   }) async {
     if (source != steamSourceExisting) await ensureInstalled();
     final root = source == steamSourceExisting ? _existingRoot() : home.path;
@@ -384,7 +409,8 @@ class SteamClient extends ValueNotifier<SteamClientStatus> {
       if (!silent) await Process.start('$root/steam.sh', ['steam://open/main']);
       return;
     }
-    final browserOff = await _browserOff();
+    final unwanted = await _browserOff();
+    final browserOff = unwanted && !browser;
     if (!silent && !login && browserOff) throw PlatformExceptionText(_browserOffMessage);
     if (!silent) await setSteamWebHelperRunning(true);
     if (!_processRunning()) await _turnOffSteamOverlay(root);
@@ -398,6 +424,7 @@ class SteamClient extends ValueNotifier<SteamClientStatus> {
         if (silent) ...steamSilentFlags,
         if (!_processRunning()) ...steamUiFlags(await pickSteamUiPort()),
       ],
+      environment: {_keepBrowser: unwanted && browser ? '1' : ''},
       workingDirectory: root,
       mode: ProcessStartMode.detached,
     );
@@ -408,6 +435,49 @@ class SteamClient extends ValueNotifier<SteamClientStatus> {
     if (!_processRunning()) return false;
     await _closeForRefresh(File('$root/steam.sh'));
     return true;
+  }
+
+  Future<void> _forceKill() async {
+    if (steamSession) throw PlatformExceptionText(_steamIsGameMode);
+    final waiting = Stopwatch()..start();
+    while (_processRunning()) {
+      if (waiting.elapsed >= const Duration(seconds: 5)) {
+        throw PlatformExceptionText('Steam is still open.');
+      }
+      signalProcessTree(_processes().toList(), force: true);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    }
+  }
+
+  Future<bool> fulfil(
+    SteamRequest request, {
+    required String source,
+    bool loggedIn = true,
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    if (request == SteamRequest.kill) {
+      await _forceKill();
+      return false;
+    }
+    if (request.restarts || request.closes) {
+      final root =
+          source == steamSourceExisting ? _existingRoot() : home.path;
+      if (root == null) {
+        throw PlatformExceptionText('Installed Steam was not found.');
+      }
+      await shutdown(root);
+    }
+    if (request.closes) return false;
+    final window = request.browser || !loggedIn || !await _browserOff();
+    await openWindow(source: source, silent: !window, browser: window);
+    final waiting = Stopwatch()..start();
+    while (!_processRunning()) {
+      if (waiting.elapsed >= timeout) {
+        throw PlatformExceptionText('Steam did not open. Try again.');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    }
+    return window;
   }
 
   int _restarts = 0;

@@ -26,6 +26,7 @@ var _otherPrograms = <String, int>{};
 bool _steamBrowserRunning() {
   final others = <String, int>{};
   var running = false;
+  var wanted = false;
   try {
     for (final entry in Directory('/proc').listSync()) {
       final path = entry.path;
@@ -34,9 +35,13 @@ bool _steamBrowserRunning() {
       final seen = _otherPrograms[path] ?? 0;
       if (seen < 2) {
         try {
-          if (File('$path/comm').readAsStringSync().trim() ==
-              'steamwebhelper') {
+          final name = File('$path/comm').readAsStringSync().trim();
+          if (name == 'steamwebhelper') {
             running = true;
+            continue;
+          }
+          if (name == 'steam' && _openedWithBrowser(path)) {
+            wanted = true;
             continue;
           }
         } on FileSystemException {
@@ -49,8 +54,13 @@ bool _steamBrowserRunning() {
     return false;
   }
   _otherPrograms = others;
-  return running;
+  return running && !wanted;
 }
+
+bool _openedWithBrowser(String process) =>
+    latin1.decode(File('$process/environ').readAsBytesSync())
+        .split('\u0000')
+        .contains('$_keepBrowser=1');
 
 bool _keepingBrowserOff = false;
 

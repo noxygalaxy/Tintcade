@@ -10,6 +10,7 @@
 #include <gtk/gtk.h>
 
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <string>
 
@@ -27,6 +28,7 @@ struct _MyApplication {
   FlMethodChannel* channel;
   // Whether closing the window leaves an icon in the system tray.
   gboolean tray;
+  gboolean unseen;
 };
 
 G_DEFINE_TYPE(MyApplication, my_application, GTK_TYPE_APPLICATION)
@@ -103,7 +105,7 @@ static FlView* new_view(FlDartProject* project) {
 
 // Called when first Flutter frame received.
 static void first_frame_cb(MyApplication* self, FlView* view) {
-  gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
+  if (!self->unseen) gtk_widget_show(gtk_widget_get_toplevel(GTK_WIDGET(view)));
 }
 
 struct PickFileRequest {
@@ -208,15 +210,21 @@ static bool name_exists(GDBusConnection* bus, const char* name) {
   return exists;
 }
 
+static bool ask_tray(GDBusConnection* bus, const char* method) {
+  g_autoptr(GVariant) answer = g_dbus_connection_call_sync(
+      bus, kTrayName, kTrayPath, kTrayName, method, nullptr, nullptr,
+      G_DBUS_CALL_FLAGS_NO_AUTO_START, 1000, nullptr, nullptr);
+  return answer != nullptr;
+}
+
 // Starts the icon, which is a program of its own, or ends it. False when there
 // is no tray to show it in.
-static bool set_tray(MyApplication* self, bool on, const gchar* open_label,
-                     const gchar* quit_label) {
+static bool set_tray(MyApplication* self, const gchar* menu) {
   self->tray = FALSE;
   g_autoptr(GDBusConnection) bus =
       g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
   if (bus == nullptr) return false;
-  if (!on) {
+  if (menu == nullptr) {
     g_dbus_connection_call(bus, kTrayName, kTrayPath, kTrayName, "Quit", nullptr,
                            nullptr, G_DBUS_CALL_FLAGS_NO_AUTO_START, -1, nullptr,
                            nullptr, nullptr);
@@ -224,14 +232,20 @@ static bool set_tray(MyApplication* self, bool on, const gchar* open_label,
   }
   if (!name_exists(bus, "org.kde.StatusNotifierWatcher")) return false;
   self->tray = TRUE;
-  if (name_exists(bus, kTrayName)) return true;
+  if (name_exists(bus, kTrayName)) {
+    if (ask_tray(bus, "Reload")) return true;
+    ask_tray(bus, "Quit");
+    for (int i = 0; i < 50 && name_exists(bus, kTrayName); ++i) g_usleep(20000);
+  }
   g_autofree gchar* self_path = g_file_read_link("/proc/self/exe", nullptr);
   if (self_path == nullptr) return false;
   g_autofree gchar* directory = g_path_get_dirname(self_path);
   g_autofree gchar* program =
       g_build_filename(directory, "libexec", "tintcade-tray", nullptr);
-  gchar* arguments[] = {program, self_path, const_cast<gchar*>(open_label),
-                        const_cast<gchar*>(quit_label), nullptr};
+  const gchar* package = g_getenv("APPIMAGE");
+  gchar* arguments[] = {program,
+                        package != nullptr ? const_cast<gchar*>(package) : self_path,
+                        const_cast<gchar*>(menu), nullptr};
   self->tray = g_spawn_async("/", arguments, nullptr, G_SPAWN_DEFAULT, nullptr,
                              nullptr, nullptr, nullptr);
   return self->tray;
@@ -262,6 +276,11 @@ static void bus_method_call(GDBusConnection*, const gchar*, const gchar*,
   g_dbus_method_invocation_return_value(invocation, nullptr);
   if (g_strcmp0(method, "Quit") == 0) {
     tell_dart(self, "quit");
+  } else if (g_strcmp0(method, "Do") == 0) {
+    const gchar* what = nullptr;
+    g_variant_get(arguments, "(&s)", &what);
+    g_autoptr(FlValue) value = fl_value_new_string(what);
+    tell_dart(self, "do", value);
   } else if (self->window != nullptr) {
     tell_dart(self, "windowShown");
     gtk_widget_show(GTK_WIDGET(self->window));
@@ -272,6 +291,11 @@ static void bus_method_call(GDBusConnection*, const gchar*, const gchar*,
       g_variant_get(arguments, "(&s)", &game);
       g_autoptr(FlValue) value = fl_value_new_string(game);
       tell_dart(self, "play", value);
+    } else if (g_strcmp0(method, "Page") == 0) {
+      const gchar* page = nullptr;
+      g_variant_get(arguments, "(&s)", &page);
+      g_autoptr(FlValue) value = fl_value_new_string(page);
+      tell_dart(self, "page", value);
     }
   }
 }
@@ -282,37 +306,78 @@ static void bus_acquired(GDBusConnection* bus, const gchar*, gpointer data) {
       "<node><interface name='dev.noxygalaxy.tintcade.App'>"
       "<method name='Show'/><method name='Quit'/>"
       "<method name='Play'><arg type='s' direction='in'/></method>"
+      "<method name='Page'><arg type='s' direction='in'/></method>"
+      "<method name='Do'><arg type='s' direction='in'/></method>"
       "</interface></node>",
       nullptr);
   g_dbus_connection_register_object(bus, kAppPath, node->interfaces[0], &table,
                                     data, nullptr, nullptr);
 }
 
-// The game in "--play <game>", or null.
-static const char* game_to_play(char** arguments) {
+static const char* argument_of(char** arguments, const char* name) {
+  const size_t length = strlen(name);
   for (; arguments != nullptr && *arguments != nullptr; ++arguments) {
-    if (g_str_has_prefix(*arguments, "--play=")) return *arguments + 7;
-    if (g_strcmp0(*arguments, "--play") == 0) return arguments[1];
+    if (!g_str_has_prefix(*arguments, name)) continue;
+    if ((*arguments)[length] == '=') return *arguments + length + 1;
+    if ((*arguments)[length] == '\0') return arguments[1];
   }
   return nullptr;
 }
 
+// The game in "--play <game>", or null.
+static const char* game_to_play(char** arguments) {
+  return argument_of(arguments, "--play");
+}
+
 // Shows the window of a Tintcade that already runs, maybe without one, and has
 // it play a game.
-static bool show_running(const char* game) {
+static bool show_running(char** arguments) {
   g_autoptr(GDBusConnection) bus =
       g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
   if (bus == nullptr) return false;
-  if (game != nullptr && g_utf8_validate(game, -1, nullptr)) {
-    g_autoptr(GVariant) played = g_dbus_connection_call_sync(
-        bus, kAppName, kAppPath, kAppName, "Play", g_variant_new("(s)", game),
+  const auto ask = [&bus](const char* method, const char* what) {
+    if (what == nullptr || !g_utf8_validate(what, -1, nullptr)) return false;
+    g_autoptr(GVariant) answer = g_dbus_connection_call_sync(
+        bus, kAppName, kAppPath, kAppName, method, g_variant_new("(s)", what),
         nullptr, G_DBUS_CALL_FLAGS_NO_AUTO_START, 3000, nullptr, nullptr);
-    if (played != nullptr) return true;
+    return answer != nullptr;
+  };
+  if (ask("Do", argument_of(arguments, "--do")) ||
+      ask("Play", game_to_play(arguments)) ||
+      ask("Page", argument_of(arguments, "--page"))) {
+    return true;
   }
   g_autoptr(GVariant) answer = g_dbus_connection_call_sync(
       bus, kAppName, kAppPath, kAppName, "Show", nullptr, nullptr,
       G_DBUS_CALL_FLAGS_NO_AUTO_START, 3000, nullptr, nullptr);
   return answer != nullptr;
+}
+
+static void notify(FlValue* texts) {
+  if (texts == nullptr || fl_value_get_type(texts) != FL_VALUE_TYPE_LIST ||
+      fl_value_get_length(texts) != 2) {
+    return;
+  }
+  FlValue* title = fl_value_get_list_value(texts, 0);
+  FlValue* body = fl_value_get_list_value(texts, 1);
+  if (fl_value_get_type(title) != FL_VALUE_TYPE_STRING ||
+      fl_value_get_type(body) != FL_VALUE_TYPE_STRING) {
+    return;
+  }
+  g_autoptr(GDBusConnection) bus =
+      g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
+  if (bus == nullptr) return;
+  g_autofree gchar* safe = g_markup_escape_text(fl_value_get_string(body), -1);
+  GVariantBuilder hints;
+  g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
+  g_variant_builder_add(&hints, "{sv}", "desktop-entry",
+                        g_variant_new_string(APPLICATION_ID));
+  g_autoptr(GVariant) answer = g_dbus_connection_call_sync(
+      bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+      "org.freedesktop.Notifications", "Notify",
+      g_variant_new("(susssasa{sv}i)", "Tintcade", 0u, APPLICATION_ID,
+                    fl_value_get_string(title), safe, nullptr, &hints, -1),
+      nullptr, G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, nullptr);
 }
 
 static void platform_method_call(FlMethodChannel* channel,
@@ -335,20 +400,15 @@ static void platform_method_call(FlMethodChannel* channel,
     fl_method_call_respond_success(method_call, nullptr, nullptr);
   } else if (g_strcmp0(name, "setTray") == 0) {
     // What its menu says, or nothing to take it away.
-    FlValue* labels = fl_method_call_get_args(method_call);
-    const bool wanted = labels != nullptr &&
-                        fl_value_get_type(labels) == FL_VALUE_TYPE_LIST &&
-                        fl_value_get_length(labels) == 2;
-    const auto label = [labels, wanted](size_t index) -> const gchar* {
-      if (!wanted) return nullptr;
-      FlValue* text = fl_value_get_list_value(labels, index);
-      return fl_value_get_type(text) == FL_VALUE_TYPE_STRING
-                 ? fl_value_get_string(text)
-                 : "Tintcade";
-    };
-    g_autoptr(FlValue) done =
-        fl_value_new_bool(set_tray(self, wanted, label(0), label(1)));
+    FlValue* menu = fl_method_call_get_args(method_call);
+    const bool wanted =
+        menu != nullptr && fl_value_get_type(menu) == FL_VALUE_TYPE_STRING;
+    g_autoptr(FlValue) done = fl_value_new_bool(
+        set_tray(self, wanted ? fl_value_get_string(menu) : nullptr));
     fl_method_call_respond_success(method_call, done, nullptr);
+  } else if (g_strcmp0(name, "notify") == 0) {
+    notify(fl_method_call_get_args(method_call));
+    fl_method_call_respond_success(method_call, nullptr, nullptr);
   } else {
     fl_method_call_respond_not_implemented(method_call, nullptr);
   }
@@ -376,8 +436,10 @@ static void my_application_activate(GApplication* application) {
   self->window = window;
   // Before Flutter's own handler, which ends the app.
   g_signal_connect(window, "delete-event", G_CALLBACK(window_closed), self);
-  g_bus_own_name(G_BUS_TYPE_SESSION, kAppName, G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE,
-                 bus_acquired, nullptr, nullptr, self, nullptr);
+  if (!self->unseen) {
+    g_bus_own_name(G_BUS_TYPE_SESSION, kAppName, G_BUS_NAME_OWNER_FLAGS_DO_NOT_QUEUE,
+                   bus_acquired, nullptr, nullptr, self, nullptr);
+  }
 
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
@@ -425,7 +487,8 @@ static gboolean my_application_local_command_line(GApplication* application,
   // Strip out the first argument as it is the binary name.
   self->dart_entrypoint_arguments = g_strdupv(*arguments + 1);
 
-  if (show_running(game_to_play(self->dart_entrypoint_arguments))) {
+  self->unseen = argument_of(self->dart_entrypoint_arguments, "--steam") != nullptr;
+  if (!self->unseen && show_running(self->dart_entrypoint_arguments)) {
     *exit_status = 0;
     return TRUE;
   }

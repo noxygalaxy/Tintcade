@@ -340,6 +340,10 @@ struct OverlayUi {
   std::string player_drawn;
   std::unique_ptr<Recorder> recorder;
   bool record_wanted = false;  // Goes on when the game opens another window.
+  guint32 last_window = 0;
+  bool record_whole = false;
+  bool record_ending = false;
+  bool record_told = false;
   guint record_timer = 0;
   std::vector<gint64> moments;  // Marked by the user, seconds since 1970.
   std::unique_ptr<SoundMixer> mixer;

@@ -33,16 +33,20 @@ Future<void> releaseFreedMemory() async {
 /// Shows Tintcade in the system tray, or stops to. False without a tray.
 ///
 /// The icon is a small program of its own, which stays when Tintcade quits.
-Future<bool> setTray(bool on) async {
+Future<bool> setTray(String? menu) async {
   if (!Platform.isLinux || steamSession || ownSession) return false;
   try {
-    return await _channel.invokeMethod<bool>(
-          'setTray',
-          on ? [tr('Open Tintcade'), tr('Quit')] : null,
-        ) ??
-        false;
+    return await _channel.invokeMethod<bool>('setTray', menu) ?? false;
   } on MissingPluginException {
     return false;
+  }
+}
+
+Future<void> notifyDesktop(String title, String body) async {
+  try {
+    await _channel.invokeMethod<void>('notify', [title, body]);
+  } on MissingPluginException {
+    return;
   }
 }
 
@@ -55,6 +59,8 @@ void listenToWindow({
   required void Function() onClosed,
   required void Function() onShown,
   required void Function() onQuit,
+  required void Function(String page) onPage,
+  required void Function(String request) onRequest,
 }) {
   _channel.setMethodCallHandler((call) async {
     switch (call.method) {
@@ -66,6 +72,10 @@ void listenToWindow({
         onQuit();
       case 'play':
         askedToPlay.value = call.arguments as String?;
+      case 'page':
+        onPage(call.arguments as String);
+      case 'do':
+        onRequest(call.arguments as String);
     }
   });
 }

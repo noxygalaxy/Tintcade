@@ -2,7 +2,7 @@
 // itself does not have to stay in memory. It only waits for D-Bus and knows
 // nothing but where Tintcade is.
 //
-//   tintcade-tray <path to tintcade>
+//   tintcade-tray <path to tintcade> <file with its menu>
 //
 // The icon is a StatusNotifierItem and its menu a dbusmenu, which KDE, most
 // panels and GNOME's AppIndicator extension understand.
@@ -12,9 +12,12 @@
 
 #include <csignal>
 #include <cstring>
-#include <initializer_list>
+#include <fstream>
+#include <string>
+#include <vector>
 
 #include "app_bus.h"
+#include "steam_process.h"
 #include "tray_icon.h"
 
 namespace {
@@ -22,9 +25,6 @@ namespace {
 constexpr char kWatcher[] = "org.kde.StatusNotifierWatcher";
 constexpr char kItemPath[] = "/StatusNotifierItem";
 constexpr char kMenuPath[] = "/MenuBar";
-constexpr int kOpen = 1;
-constexpr int kSeparator = 2;
-constexpr int kQuit = 3;
 
 constexpr char kInterfaces[] = R"xml(<node>
 <interface name="org.kde.StatusNotifierItem">
@@ -62,27 +62,104 @@ constexpr char kInterfaces[] = R"xml(<node>
 <arg type="ai" direction="out"/></method>
 <signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal>
 </interface>
-<interface name="dev.noxygalaxy.tintcade.Tray"><method name="Quit"/></interface>
+<interface name="dev.noxygalaxy.tintcade.Tray"><method name="Quit"/>
+<method name="Reload"/></interface>
 </node>)xml";
 
-// What the menu says, in the language Tintcade has.
-const char* open_label = "Open Tintcade";
-const char* quit_label = "Quit";
+struct Item {
+  std::string when, run, label;
+  bool operator==(const Item& other) const {
+    return when == other.when && run == other.run && label == other.label;
+  }
+};
 
 struct Tray {
   GMainLoop* loop;
   GDBusConnection* bus;
   char* app;
   guint leaving;
+  const char* file;
+  // What the menu says, in the language Tintcade has.
+  std::vector<Item> items;
+  bool steam, busy;
+  guint revision;
+  bool app_runs = false;
 };
 
-void start_app(Tray* tray) {
-  char* arguments[] = {tray->app, nullptr};
-  g_autoptr(GError) error = nullptr;
-  if (!g_spawn_async("/", arguments, nullptr, G_SPAWN_DEFAULT, nullptr, nullptr,
-                     nullptr, &error)) {
-    g_warning("Could not open Tintcade: %s", error->message);
+std::vector<Item> read_items(const char* file) {
+  std::vector<Item> items;
+  std::ifstream lines(file);
+  for (std::string line; std::getline(lines, line);) {
+    const size_t run = line.find('\t');
+    if (run == std::string::npos || !g_utf8_validate(line.c_str(), -1, nullptr)) {
+      continue;
+    }
+    const size_t label = line.find('\t', run + 1);
+    if (label == std::string::npos) continue;
+    items.push_back({line.substr(0, run), line.substr(run + 1, label - run - 1),
+                     line.substr(label + 1)});
   }
+  if (items.empty()) {
+    items = {{"", "open", "Open Tintcade"}, {"", "", ""}, {"", "quit", "Quit"}};
+  }
+  return items;
+}
+
+bool look(Tray* tray) {
+  std::vector<Item> items = read_items(tray->file);
+  const bool steam = steam_runs();
+  if (items == tray->items && steam == tray->steam) return false;
+  tray->items = std::move(items);
+  tray->steam = steam;
+  ++tray->revision;
+  return true;
+}
+
+void tell_changed(Tray* tray) {
+  g_dbus_connection_emit_signal(tray->bus, nullptr, kMenuPath,
+                                "com.canonical.dbusmenu", "LayoutUpdated",
+                                g_variant_new("(ui)", tray->revision, 0), nullptr);
+}
+
+void set_app_runs(Tray* tray, bool runs) {
+  if (tray->app_runs == runs) return;
+  tray->app_runs = runs;
+  ++tray->revision;
+  tell_changed(tray);
+}
+
+void set_busy(Tray* tray, bool busy) {
+  look(tray);
+  tray->busy = busy;
+  ++tray->revision;
+  tell_changed(tray);
+}
+
+bool is_steam(const std::string& run) {
+  return run.rfind("--steam", 0) == 0 && run != "--steam=kill";
+}
+
+void start_app(Tray* tray, const std::string& run = "") {
+  const bool waits = is_steam(run);
+  std::string argument = run;
+  char* arguments[] = {tray->app, run.empty() ? nullptr : argument.data(), nullptr};
+  g_autoptr(GError) error = nullptr;
+  GPid pid = 0;
+  if (!g_spawn_async("/", arguments, nullptr,
+                     waits ? G_SPAWN_DO_NOT_REAP_CHILD : G_SPAWN_DEFAULT, nullptr,
+                     nullptr, &pid, &error)) {
+    g_warning("Could not open Tintcade: %s", error->message);
+    return;
+  }
+  if (!waits) return;
+  set_busy(tray, true);
+  g_child_watch_add(
+      pid,
+      [](GPid pid, gint, gpointer data) {
+        g_spawn_close_pid(pid);
+        set_busy(static_cast<Tray*>(data), false);
+      },
+      tray);
 }
 
 void open_app(Tray* tray) {
@@ -114,38 +191,69 @@ void quit(Tray* tray) {
       tray);
 }
 
-void chosen(Tray* tray, int id, const char* event) {
-  if (std::strcmp(event, "clicked") != 0) return;
-  if (id == kOpen) open_app(tray);
-  if (id == kQuit) quit(tray);
+const Item* item_of(const Tray* tray, int id) {
+  return id > 0 && id <= static_cast<int>(tray->items.size())
+             ? &tray->items[id - 1]
+             : nullptr;
 }
 
-GVariant* item_properties(int id) {
+bool is_shown(const Tray* tray, const Item& item) {
+  if (item.when == "app-on") return tray->app_runs;
+  return item.when.empty() ||
+         item.when == (tray->steam ? "steam-on" : "steam-off");
+}
+
+void chosen(Tray* tray, int id, const char* event) {
+  const Item* item = item_of(tray, id);
+  if (item == nullptr || std::strcmp(event, "clicked") != 0) return;
+  if (item->run == "open") {
+    open_app(tray);
+  } else if (item->run == "quit") {
+    quit(tray);
+  } else if (item->run.rfind("--", 0) == 0 &&
+             !(tray->busy && is_steam(item->run))) {
+    start_app(tray, std::string(item->run));
+  }
+}
+
+std::string without_shortcuts(const std::string& label) {
+  std::string text;
+  for (const char letter : label) text.append(letter == '_' ? 2 : 1, letter);
+  return text;
+}
+
+GVariant* item_properties(const Tray* tray, int id) {
+  const Item* item = item_of(tray, id);
   GVariantBuilder properties;
   g_variant_builder_init(&properties, G_VARIANT_TYPE_VARDICT);
   if (id == 0) {
     g_variant_builder_add(&properties, "{sv}", "children-display",
                           g_variant_new_string("submenu"));
-  } else if (id == kSeparator) {
+  } else if (item == nullptr || item->label.empty()) {
     g_variant_builder_add(&properties, "{sv}", "type",
                           g_variant_new_string("separator"));
   } else {
     g_variant_builder_add(
         &properties, "{sv}", "label",
-        g_variant_new_string(id == kOpen ? open_label : quit_label));
+        g_variant_new_string(without_shortcuts(item->label).c_str()));
+    g_variant_builder_add(
+        &properties, "{sv}", "enabled",
+        g_variant_new_boolean(!(tray->busy && is_steam(item->run))));
   }
   return g_variant_builder_end(&properties);
 }
 
-GVariant* item_layout(int id, bool children) {
+GVariant* item_layout(const Tray* tray, int id, bool children) {
   GVariantBuilder list;
   g_variant_builder_init(&list, G_VARIANT_TYPE("av"));
   if (id == 0 && children) {
-    for (const int child : {kOpen, kSeparator, kQuit}) {
-      g_variant_builder_add(&list, "v", item_layout(child, false));
+    for (size_t at = 0; at < tray->items.size(); ++at) {
+      if (!is_shown(tray, tray->items[at])) continue;
+      g_variant_builder_add(&list, "v",
+                            item_layout(tray, static_cast<int>(at) + 1, false));
     }
   }
-  return g_variant_new("(i@a{sv}av)", id, item_properties(id), &list);
+  return g_variant_new("(i@a{sv}av)", id, item_properties(tray, id), &list);
 }
 
 void method_called(GDBusConnection*, const gchar*, const gchar*, const gchar*,
@@ -157,32 +265,37 @@ void method_called(GDBusConnection*, const gchar*, const gchar*, const gchar*,
     open_app(tray);
   } else if (g_str_equal(method, "Quit")) {
     g_main_loop_quit(tray->loop);
+  } else if (g_str_equal(method, "Reload")) {
+    if (look(tray)) tell_changed(tray);
   } else if (g_str_equal(method, "GetLayout")) {
+    look(tray);
     gint32 parent = 0, depth = 0;
     g_variant_get_child(parameters, 0, "i", &parent);
     g_variant_get_child(parameters, 1, "i", &depth);
-    answer = g_variant_new("(u@(ia{sv}av))", 1, item_layout(parent, depth != 0));
+    answer = g_variant_new("(u@(ia{sv}av))", tray->revision,
+                           item_layout(tray, parent, depth != 0));
   } else if (g_str_equal(method, "GetGroupProperties")) {
     g_autoptr(GVariant) ids = g_variant_get_child_value(parameters, 0);
     GVariantBuilder list;
     g_variant_builder_init(&list, G_VARIANT_TYPE("a(ia{sv})"));
-    const auto add = [&list](int id) {
-      g_variant_builder_add(&list, "(i@a{sv})", id, item_properties(id));
+    const int last = static_cast<int>(tray->items.size());
+    const auto add = [&list, tray](int id) {
+      g_variant_builder_add(&list, "(i@a{sv})", id, item_properties(tray, id));
     };
     if (g_variant_n_children(ids) == 0) {
-      for (int id = 0; id <= kQuit; ++id) add(id);
+      for (int id = 0; id <= last; ++id) add(id);
     }
     for (gsize i = 0; i < g_variant_n_children(ids); ++i) {
       gint32 id = 0;
       g_variant_get_child(ids, i, "i", &id);
-      if (id >= 0 && id <= kQuit) add(id);
+      if (id >= 0 && id <= last) add(id);
     }
     answer = g_variant_new("(a(ia{sv}))", &list);
   } else if (g_str_equal(method, "GetProperty")) {
     gint32 id = 0;
     const gchar* name = nullptr;
     g_variant_get(parameters, "(i&s)", &id, &name);
-    g_autoptr(GVariant) properties = g_variant_ref_sink(item_properties(id));
+    g_autoptr(GVariant) properties = g_variant_ref_sink(item_properties(tray, id));
     g_autoptr(GVariant) value =
         g_variant_lookup_value(properties, name, nullptr);
     answer = g_variant_new(
@@ -205,8 +318,11 @@ void method_called(GDBusConnection*, const gchar*, const gchar*, const gchar*,
     }
     answer = g_variant_new("(ai)", nullptr);
   } else if (g_str_equal(method, "AboutToShow")) {
-    answer = g_variant_new("(b)", FALSE);
+    const bool changed = look(tray);
+    if (changed) tell_changed(tray);
+    answer = g_variant_new("(b)", changed);
   } else if (g_str_equal(method, "AboutToShowGroup")) {
+    if (look(tray)) tell_changed(tray);
     answer = g_variant_new("(aiai)", nullptr, nullptr);
   }
   g_dbus_method_invocation_return_value(invocation, answer);
@@ -275,6 +391,15 @@ void watcher_vanished(GDBusConnection*, const gchar*, gpointer data) {
 }
 
 void name_acquired(GDBusConnection* bus, const gchar*, gpointer data) {
+  g_bus_watch_name_on_connection(
+      bus, kAppName, G_BUS_NAME_WATCHER_FLAGS_NONE,
+      [](GDBusConnection*, const gchar*, const gchar*, gpointer data) {
+        set_app_runs(static_cast<Tray*>(data), true);
+      },
+      [](GDBusConnection*, const gchar*, gpointer data) {
+        set_app_runs(static_cast<Tray*>(data), false);
+      },
+      data, nullptr);
   g_bus_watch_name_on_connection(bus, kWatcher, G_BUS_NAME_WATCHER_FLAGS_NONE,
                                  watcher_appeared, watcher_vanished, data,
                                  nullptr);
@@ -300,12 +425,10 @@ void name_lost(GDBusConnection*, const gchar*, gpointer data) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc != 2 && argc != 4) return 1;
-  if (argc == 4) {
-    open_label = argv[2];
-    quit_label = argv[3];
-  }
-  Tray tray = {g_main_loop_new(nullptr, FALSE), nullptr, argv[1], 0};
+  if (argc != 3) return 1;
+  Tray tray = {g_main_loop_new(nullptr, FALSE), nullptr, argv[1], 0, argv[2],
+               {}, false, false, 1};
+  look(&tray);
   g_unix_signal_add(SIGTERM,
                     [](gpointer data) -> gboolean {
                       g_main_loop_quit(static_cast<Tray*>(data)->loop);

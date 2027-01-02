@@ -16,10 +16,15 @@ String playKey(Game game) => game.store == 'Steam' && game.steamId != null
         : 'game:${game.id}';
 
 /// The game to play in the arguments Tintcade was started with, or null.
-String? playArgument(List<String> arguments) {
+String? playArgument(List<String> arguments) =>
+    argumentOf(arguments, '--play');
+
+String? argumentOf(List<String> arguments, String name) {
   for (var i = 0; i < arguments.length; i++) {
-    if (arguments[i].startsWith('--play=')) return arguments[i].substring(7);
-    if (arguments[i] == '--play' && i + 1 < arguments.length) {
+    if (arguments[i].startsWith('$name=')) {
+      return arguments[i].substring(name.length + 1);
+    }
+    if (arguments[i] == name && i + 1 < arguments.length) {
       return arguments[i + 1];
     }
   }

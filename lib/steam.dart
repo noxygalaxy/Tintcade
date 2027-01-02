@@ -7,7 +7,7 @@ import 'dart:math' show max;
 import 'dart:typed_data' show ByteData, BytesBuilder, Endian, Uint8List;
 
 import 'package:crypto/crypto.dart' show sha1;
-import 'package:flutter/foundation.dart' show ValueNotifier, listEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier, listEquals;
 
 import 'achievements.dart';
 import 'art_cache.dart' show ArtCache;
@@ -23,7 +23,8 @@ import 'paths.dart';
 import 'steam_deck.dart';
 import 'notifications/center.dart' show notificationAge;
 import 'protondb.dart' show ProtonRating;
-import 'platform.dart' show PlatformExceptionText, errorText, openExternalUrl;
+import 'platform.dart'
+    show PlatformExceptionText, errorText, notifyDesktop, openExternalUrl;
 import 'steam/installer.dart';
 import 'steam/steam_ui.dart';
 import 'web.dart';

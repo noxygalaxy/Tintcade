@@ -2418,9 +2418,16 @@ void ui_ask(OverlayUi* ui) {
   ui_refresh(ui, kAssistant);
 }
 
+static void tell_recording(OverlayUi* ui) {
+  const bool active = ui->recorder->active();
+  if (active == ui->record_told) return;
+  ui->record_told = active;
+  ui_send(ui, "recording", {{"on", active ? "1" : ""}});
+}
+
 static void start_recording(OverlayUi* ui) {
   RecordedGame game;
-  game.window = ui->game_window;
+  game.window = ui->game_window != 0 ? ui->game_window : ui->last_window;
   game.id = std::to_string(ui->game.appid);
   game.name = ui->game.name;
   GdkWindow* window = gtk_widget_get_window(ui->root);
@@ -2431,7 +2438,9 @@ static void start_recording(OverlayUi* ui) {
   }
   ui->recorder->seconds = ui->clip_seconds;
   ui->recorder->settings = ui->record;
+  if (ui->record_whole) ui->recorder->settings.mode = 2;
   ui->recorder->start(ui_clips_folder(ui), game);
+  tell_recording(ui);
 }
 
 // Games open a small window first, so the recording waits for the one that stays.
@@ -2476,8 +2485,25 @@ void ui_record(OverlayUi* ui) {
 }
 
 void ui_stop_recording(OverlayUi* ui) {
-  ui->record_wanted = false;
+  ui->record_wanted = ui->record_whole = ui->record_ending = false;
   ui->recorder->stop();
+  tell_recording(ui);
+}
+
+static void record_from_tray(OverlayUi* ui, bool on) {
+  if (on == ui->recorder->active()) return;
+  if (on) {
+    ui->record_whole = ui->record_wanted = true;
+    start_recording(ui);
+    if (ui->recorder->active()) ui_notice(ui, "Recording", "", "", "video");
+  } else if (ui->record_ending) {
+    ui_stop_recording(ui);
+  } else {
+    ui->record_ending = true;
+    ui->recorder->save(ui->recorder->whole());
+  }
+  ui_refresh(ui, kOverview);
+  ui_refresh(ui, kScreenshots);
 }
 
 // ---------------------------------------------------------------------------
@@ -2506,16 +2532,25 @@ OverlayUi* overlay_ui_new(const OverlayUiCallbacks* callbacks,
                   : text;
           ui_notice(ui, said, raw(saved ? name : ""), "",
                     saved ? "video" : nullptr);
+          if (ui->record_whole && (saved || !ui->recorder->active() || ui->record_ending)) {
+            ui_send(ui, "recorded",
+                    {{"title", saved ? tr("Recording saved") : tr("Recording failed")},
+                     {"text", saved ? text : tr(said)}});
+          }
         }
         g_free(name);
         // The game went on in another window.
         if (!saved && !ui->recorder->active()) {
+          ui->record_ending = false;
           if (!text.empty()) {
-            ui->record_wanted = false;
+            ui->record_wanted = ui->record_whole = false;
           } else if (ui->game_window != ui->recorder->window()) {
             record_soon(ui);
           }
+        } else if (saved && ui->record_ending) {
+          ui_stop_recording(ui);
         }
+        tell_recording(ui);
         ui_refresh(ui, kOverview);
         ui_refresh(ui, kScreenshots);
       });
@@ -2662,6 +2697,7 @@ void overlay_ui_set_size(OverlayUi* ui, int width, int height) {
 void overlay_ui_set_game(OverlayUi* ui, guint32 window) {
   if (window == ui->game_window) return;
   ui->game_window = window;
+  if (window != 0) ui->last_window = window;
   ui->fps_history.clear();
   if (window != 0 && ui->session_start == 0) {
     ui->session_start = g_get_monotonic_time();
@@ -3028,6 +3064,9 @@ void overlay_ui_receive(OverlayUi* ui, JsonObject* message) {
   } else if (type == "init") {
     parse_snapshot(ui, json_child(message, "snapshot"));
     ui->ready = true;
+    if (Recorder::installed()) {
+      ui_send(ui, "recording", {{"on", ui->recorder->active() ? "1" : ""}});
+    }
     gtk_label_set_text(GTK_LABEL(ui->game_title), ui->game.name.c_str());
     gtk_label_set_text(GTK_LABEL(ui->shortcut_label), ui->shortcut.c_str());
     for (Panel& panel : ui->panels) panel.dirty = true;
@@ -3060,6 +3099,9 @@ void overlay_ui_receive(OverlayUi* ui, JsonObject* message) {
     ui_refresh(ui, kProfile);
   } else if (type == "data") {
     receive_data(ui, message);
+  } else if (type == "record") {
+    record_from_tray(ui, json_object_get_boolean_member_with_default(
+                             message, "on", FALSE));
   } else if (type == "toast") {
     ui_notice(ui, raw(json_text(message, "message")), "");
   } else if (type == "notice") {

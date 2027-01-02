@@ -242,9 +242,11 @@ static Login login_state(const std::string& steam_root, time_t started) {
 }
 
 // False when someone still has to log in, which needs Steam's window.
-static bool wait_for_login(const std::string& steam_root, time_t started) {
+static bool wait_for_login(const std::string& steam_root, pid_t steam,
+                           time_t started) {
   Login state = Login::unknown;
   for (int i = 0; i < 200; ++i) {
+    if (kill(steam, 0) != 0) return false;
     state = login_state(steam_root, started);
     if (state == Login::done) return true;
     usleep(100000);
@@ -252,8 +254,28 @@ static bool wait_for_login(const std::string& steam_root, time_t started) {
   return state == Login::unknown;
 }
 
+static bool is_wanted() {
+  DIR* proc = opendir("/proc");
+  if (proc == nullptr) return false;
+  bool wanted = false;
+  while (const dirent* entry = readdir(proc)) {
+    if (entry->d_name[0] < '0' || entry->d_name[0] > '9') continue;
+    const std::string process = std::string("/proc/") + entry->d_name;
+    std::string name, variable;
+    std::ifstream name_file(process + "/comm");
+    if (!std::getline(name_file, name) || name != "steam") continue;
+    std::ifstream variables(process + "/environ", std::ios::binary);
+    while (!wanted && std::getline(variables, variable, '\0')) {
+      wanted = variable == "TINTCADE_KEEP_STEAM_BROWSER=1";
+    }
+    if (wanted) break;
+  }
+  closedir(proc);
+  return wanted;
+}
+
 static bool turn_off() {
-  if (is_off()) return true;
+  if (is_off() || is_wanted()) return true;
   for (const pid_t pid : web_helpers()) {
     if (!is_main(pid)) continue;
     char target[4096];
@@ -267,7 +289,8 @@ static bool turn_off() {
     time_t started = 0;
     if (!process_origin(pid, &steam, &started) ||
         !process_origin(steam, &other, &started) ||
-        !wait_for_login(directory.substr(0, directory.rfind('/')), started)) {
+        !wait_for_login(directory.substr(0, directory.rfind('/')), steam,
+                        started)) {
       return false;
     }
     const std::string original = script + ".tintcade";

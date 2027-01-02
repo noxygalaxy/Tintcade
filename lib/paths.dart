@@ -24,6 +24,7 @@ File configFile() => File('${configDir().path}/config.json');
 /// Read by linux/runner/my_application.cc before anything is drawn.
 File graphicsCardFile() =>
     File('${configDir().path}/draw-with-graphics-card');
+File trayMenuFile() => File('${configDir().path}/tray-menu');
 File libraryFile() => File('${configDir().path}/library.json');
 File libraryLockFile() => File('${configDir().path}/library.lock');
 File steamSessionFile([Directory? dir]) =>

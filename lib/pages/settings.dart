@@ -890,7 +890,8 @@ class SettingsViewState extends State<SettingsView>
         label: 'Keep in system tray',
         title: 'Keep in system tray',
         detail: 'Closing the window leaves a small icon that opens Tintcade '
-            'again. Games and downloads go on.',
+            'again. Games and downloads go on. Its menu starts, records or '
+            'kills games and opens, restarts or closes Steam.',
         checked: config.startup.minimizeToTray,
         onChanged: (value) {
           change(config.copyWith(

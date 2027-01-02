@@ -160,6 +160,7 @@ Tintcade replaces the launchers. You don't need Steam or Epic Games Launcher ins
 - [x] Game pages with a big picture, tabs and a Play button that stays in reach
 - [x] Ctrl+K to open a game, message a friend or go to a setting
 - [x] System tray icon that takes almost no memory
+- [x] A tray menu that starts your last games, records or force kills a running one, opens pages, and opens, restarts or closes Steam, with or without its web view
  
 </details>
 

@@ -397,6 +397,7 @@ with zipfile.ZipFile(out + "/bomb.zip", "w", zipfile.ZIP_DEFLATED) as z: z.write
       settingsTab.value = null;
       expect(find.text('Manage'), findsOneWidget);
       expect(find.text('Write a report'), findsOneWidget);
+      await tester.ensureVisible(find.text('Look for new versions'));
       await tester.tap(find.text('Look for new versions'));
       await tester.pumpAndSettle();
       expect(changed!.checkUpdates, isFalse);

@@ -1066,6 +1066,14 @@ class SteamOverlaySession {
     return true;
   }
 
+  static final _recording = ValueNotifier<bool?>(null);
+
+  static ValueListenable<bool?> get recording => _recording;
+
+  static void record(bool on) => _playing?._send({'type': 'record', 'on': on});
+
+  bool? _records;
+
   /// Whether friends can be invited to the running game.
   static bool get canInvite => _playing?._liveChat.inviting ?? false;
 
@@ -1254,6 +1262,11 @@ class SteamOverlaySession {
       final action = raw['action'];
       if (action == 'close_game') {
         unawaited(_closeGame());
+      } else if (action == 'recorded') {
+        unawaited(notifyDesktop('${raw['title']}', '${raw['text']}'));
+      } else if (action == 'recording') {
+        _records = raw['on'] == '1';
+        if (_playing == this) _recording.value = _records;
       } else if (action == 'request_profile') {
         final id = raw['id']?.toString() ?? '';
         if (id.isNotEmpty) unawaited(_sendProfile(id));
@@ -2378,6 +2391,7 @@ class SteamOverlaySession {
   Future<void> run(Future<void> gameExited) async {
     if (_closing) return;
     _playing = this;
+    _recording.value = _records;
     await Future.any<void>([
       gameExited,
       _closed.future,
@@ -2387,7 +2401,10 @@ class SteamOverlaySession {
   }
 
   Future<void> close() async {
-    if (_playing == this) _playing = null;
+    if (_playing == this) {
+      _playing = null;
+      _recording.value = null;
+    }
     if (_closing) return;
     _send({'type': 'quit'});
     _closing = true;

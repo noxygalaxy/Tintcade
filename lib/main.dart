@@ -9,10 +9,13 @@ import 'plugins/plugins.dart';
 import 'updates/app_log.dart';
 import 'updates/updates.dart';
 import 'theme/look.dart';
+import 'tray.dart';
 
 Future<void> main(List<String> args) async {
   if (args.contains('--no-css')) CssStyles.off = true;
+  if (steamArgument(args) case final request?) return runSteamRequest(request);
   askedToPlay.value = playArgument(args);
+  askedPage.value = pageArgument(args);
   WidgetsFlutterBinding.ensureInitialized();
   ArtCache.limit = ArtCache.maxMemoryBytes;
   await look.start();
