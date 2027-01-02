@@ -19,7 +19,8 @@ The release page gives you four choices:
 ## System needs
 
 Sound and music use GStreamer. If you hear nothing, install `gst-plugins-good`
-(Arch name). Recording also uses `gst-plugins-bad`. On AMD and Intel graphics,
+(Arch name). Recording also uses `gst-plugins-bad` and, for the list of programs
+to record the sound of, `pactl`. On AMD and Intel graphics,
 install the VA-API plugin too, or Tintcade falls back to `gpu-screen-recorder`
 when it is present.
 

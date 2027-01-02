@@ -10,6 +10,7 @@
 #include "overlay_quick.h"
 #include "overlay_ui.h"
 #include "pad_reader.h"
+#include "screen_recording.h"
 #include "steam_events.h"
 #include "steam_social.h"
 #include "steam_web_helper.h"
@@ -2702,6 +2703,9 @@ int main(int argc, char** argv) {
     return steam_events_run(argv[2], std::strcmp(argv[3], "chat") == 0,
                             std::strcmp(argv[4], "-") == 0 ? nullptr : argv[4],
                             static_cast<uint32_t>(g_ascii_strtoull(argv[5], nullptr, 10)));
+  }
+  if (argc == 2 && std::strcmp(argv[1], "--record") == 0) {
+    return screen_recording_run();
   }
   const std::string first = Gamescope::first_display();
   const std::string own =

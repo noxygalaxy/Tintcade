@@ -342,7 +342,11 @@ struct OverlayUi {
   bool record_wanted = false;  // Goes on when the game opens another window.
   guint32 last_window = 0;
   bool record_whole = false;
-  bool record_ending = false;
+  std::string record_problem;
+  bool record_done = false;
+  guint record_delay = 0;
+  guint record_limit = 0;
+  GtkWidget* record_window = nullptr;
   bool record_told = false;
   guint record_timer = 0;
   std::vector<gint64> moments;  // Marked by the user, seconds since 1970.
@@ -426,6 +430,7 @@ std::string ui_pictures_folder(const OverlayUi* ui);
 void ui_open_note(OverlayUi* ui, const std::string& id);
 void ui_delete_note(OverlayUi* ui, const std::string& id);
 std::string ui_clips_folder(const OverlayUi* ui);
+std::string ui_clips_base(const RecordSettings& settings);
 
 void panel_build(OverlayUi* ui, PanelId id);
 // Called about once a second for panels that are on screen.

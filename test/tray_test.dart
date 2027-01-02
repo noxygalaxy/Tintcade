@@ -38,7 +38,10 @@ void main() {
       [_game(1, 10), _game(2, 30), _game(3, 40, installed: false), _game(4, 0)],
       config(),
     ).split('\n');
-    expect(lines.take(4), [
+    expect(lines.take(7), [
+      'record-off\trecord\tStart recording',
+      'record-on\tstop-recording\tStop recording',
+      '\t\t',
       '\t--play=steam:2\tPlay Game 2',
       '\t--play=steam:1\tPlay Game 1',
       '\t\t',
@@ -49,6 +52,7 @@ void main() {
 
   test('the menu follows the settings', () {
     expect(labels(trayMenu([], config())), [
+      'Start recording', 'Stop recording', '', //
       'Open Tintcade', 'Friends', 'Downloads', 'Settings', 'Couch mode', '', //
       'Open Steam', 'Open Steam with web view', 'Restart Steam', //
       'Restart Steam with web view', 'Close Steam', 'Force kill Steam', '', //
@@ -68,13 +72,15 @@ void main() {
     List<String> top(bool? recording) =>
         trayMenu([], config(), running: [_game(1, 1)], recording: recording)
             .split('\n');
-    expect(top(false).take(3), [
-      'app-on\t--do=record\tStart recording',
+    expect(top(false).take(5), [
+      'game-record\t--do=record\tStart recording',
+      'record-off\trecord\tStart recording',
+      'record-on\tstop-recording\tStop recording',
       'app-on\t--do=kill:steam:1\tForce kill Game 1',
-      'app-on\t\t',
+      '\t\t',
     ]);
-    expect(top(true).first, 'app-on\t--do=stopRecording\tStop recording');
-    expect(top(null).first, 'app-on\t--do=kill:steam:1\tForce kill Game 1');
+    expect(top(true).first, 'game-record\t--do=stopRecording\tStop recording');
+    expect(top(null).first, 'record-off\trecord\tStart recording');
   });
 
   test('reads what the tray asks for', () {

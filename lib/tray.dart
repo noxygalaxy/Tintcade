@@ -52,19 +52,19 @@ String trayMenu(
       lines.add('$when\t$run\t${label.replaceAll(RegExp(r'\s+'), ' ')}');
   void line() => lines.add('\t\t');
 
-  if (running.isNotEmpty) {
-    if (recording != null) {
-      add(
-        recording ? tr('Stop recording') : tr('Start recording'),
-        recording ? '--do=stopRecording' : '--do=record',
-        'app-on',
-      );
-    }
-    for (final game in running) {
-      add(tr('Force kill ${game.name}'), '--do=kill:${playKey(game)}', 'app-on');
-    }
-    lines.add('app-on\t\t');
+  if (running.isNotEmpty && recording != null) {
+    add(
+      recording ? tr('Stop recording') : tr('Start recording'),
+      recording ? '--do=stopRecording' : '--do=record',
+      'game-record',
+    );
   }
+  add(tr('Start recording'), 'record', 'record-off');
+  add(tr('Stop recording'), 'stop-recording', 'record-on');
+  for (final game in running) {
+    add(tr('Force kill ${game.name}'), '--do=kill:${playKey(game)}', 'app-on');
+  }
+  line();
   final recent = recentGames([
     for (final game in games)
       if (game.installed && !shelves.isHidden(game)) game,

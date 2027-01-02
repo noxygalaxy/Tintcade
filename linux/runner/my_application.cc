@@ -15,6 +15,7 @@
 #include <string>
 
 #include "app_bus.h"
+#include "desktop_notice.h"
 #include "couch_mode.h"
 #include "own_session.h"
 #include "quick_settings.h"
@@ -233,7 +234,7 @@ static bool set_tray(MyApplication* self, const gchar* menu) {
   if (!name_exists(bus, "org.kde.StatusNotifierWatcher")) return false;
   self->tray = TRUE;
   if (name_exists(bus, kTrayName)) {
-    if (ask_tray(bus, "Reload")) return true;
+    if (ask_tray(bus, "Update")) return true;
     ask_tray(bus, "Quit");
     for (int i = 0; i < 50 && name_exists(bus, kTrayName); ++i) g_usleep(20000);
   }
@@ -364,20 +365,7 @@ static void notify(FlValue* texts) {
       fl_value_get_type(body) != FL_VALUE_TYPE_STRING) {
     return;
   }
-  g_autoptr(GDBusConnection) bus =
-      g_bus_get_sync(G_BUS_TYPE_SESSION, nullptr, nullptr);
-  if (bus == nullptr) return;
-  g_autofree gchar* safe = g_markup_escape_text(fl_value_get_string(body), -1);
-  GVariantBuilder hints;
-  g_variant_builder_init(&hints, G_VARIANT_TYPE_VARDICT);
-  g_variant_builder_add(&hints, "{sv}", "desktop-entry",
-                        g_variant_new_string(APPLICATION_ID));
-  g_autoptr(GVariant) answer = g_dbus_connection_call_sync(
-      bus, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
-      "org.freedesktop.Notifications", "Notify",
-      g_variant_new("(susssasa{sv}i)", "Tintcade", 0u, APPLICATION_ID,
-                    fl_value_get_string(title), safe, nullptr, &hints, -1),
-      nullptr, G_DBUS_CALL_FLAGS_NONE, 2000, nullptr, nullptr);
+  notify_desktop(fl_value_get_string(title), fl_value_get_string(body));
 }
 
 static void platform_method_call(FlMethodChannel* channel,

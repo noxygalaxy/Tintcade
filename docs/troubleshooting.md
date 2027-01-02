@@ -25,6 +25,9 @@ Recording uses GStreamer's good and bad plugins. On AMD and Intel graphics it
 also needs the VA-API plugin (`gst-plugin-va` on Arch). When it is missing,
 Tintcade falls back to `gpu-screen-recorder` if that is installed.
 
+Recording the screen from the tray, without a game, always needs
+`gpu-screen-recorder`.
+
 ## The app starts with a broken layout or colors
 
 Start it with `TINTCADE_NO_CSS=1` to skip custom CSS, then fix or remove

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'steam.dart' show OverlayStore;
 import 'widgets/moving_picture.dart' show videoPlayer;
 
 /// A moment of a recording, in milliseconds.
@@ -22,10 +23,15 @@ Directory recordingsFolder([Map<String, String>? environment]) {
 Directory clipsFolder([Map<String, String>? environment]) {
   final env = environment ?? Platform.environment;
   final home = env['HOME'] ?? '.';
+  final config = env['XDG_CONFIG_HOME'] ?? '$home/.config';
+  final state = OverlayStore(Directory('$config/Tintcade')).readState();
+  if (state['recordFolder'] case final String folder when folder.startsWith('/')) {
+    return Directory(folder);
+  }
   var base = home;
   try {
     final dirs = File(
-      '${env['XDG_CONFIG_HOME'] ?? '$home/.config'}/user-dirs.dirs',
+      '$config/user-dirs.dirs',
     ).readAsStringSync();
     final chosen = RegExp(r'^\s*XDG_VIDEOS_DIR="([^"]+)"', multiLine: true)
         .firstMatch(dirs)?[1];

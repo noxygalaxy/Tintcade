@@ -45,7 +45,7 @@ sudo apt-get install -y --no-install-recommends \
   clang cmake ninja-build pkg-config desktop-file-utils file \
   libgtk-3-dev libsoup-3.0-dev \
   libjson-glib-dev libsqlite3-dev libfontconfig-dev \
-  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
+  libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libpulse-dev \
   libegl-dev libgles-dev \
   libx11-dev libxi-dev libxext-dev libxfixes-dev libxres-dev \
   libwayland-dev libwayland-bin libpixman-1-dev libdrm-dev \

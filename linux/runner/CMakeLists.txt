@@ -47,7 +47,7 @@ add_executable(tintcade-game-overlay "game_overlay.cc" "overlay_ui.cc"
   "overlay_panels.cc" "overlay_profile.cc" "overlay_notes.cc"
   "overlay_widgets.cc" "overlay_draw.cc" "overlay_words.cc" "overlay_animation.cc"
   "gamescope.cc" "overlay_quick.cc" "quick_system.cc"
-  "overlay_recorder.cc" "overlay_system.cc" "overlay_tools.cc" "overlay_programs.cc" "steam_events.cc"
+  "overlay_recorder.cc" "overlay_record_window.cc" "screen_recording.cc" "overlay_system.cc" "overlay_tools.cc" "overlay_programs.cc" "steam_events.cc"
   "steam_apps.cc" "steam_settings.cc" "steam_remote.cc" "steam_social.cc" "steam_web_helper.cc" "steam_windows.cc")
 apply_standard_settings(tintcade-game-overlay)
 target_compile_features(tintcade-game-overlay PRIVATE cxx_std_17)
@@ -106,9 +106,9 @@ endif()
 # Records games. Without it gpu-screen-recorder records the screen, if there is one.
 pkg_check_modules(RECORD IMPORTED_TARGET gio-unix-2.0 gstreamer-app-1.0
   gstreamer-video-1.0 gstreamer-gl-egl-1.0>=1.24 xcb xcb-composite
-  xcb-dri3>=1.13 xcb-present egl glesv2)
+  xcb-dri3>=1.13 xcb-present egl glesv2 libpulse)
 if(RECORD_FOUND)
-  add_executable(tintcade-recorder "recorder.cc")
+  add_executable(tintcade-recorder "recorder.cc" "recorder_sound.cc")
   apply_standard_settings(tintcade-recorder)
   target_compile_features(tintcade-recorder PRIVATE cxx_std_17)
   target_link_libraries(tintcade-recorder PRIVATE PkgConfig::RECORD)

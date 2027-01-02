@@ -1001,6 +1001,7 @@ static const char kCss[] = R"CSS(
   -gtk-icon-shadow: none;
 }
 window { background-color: transparent; }
+window.record-window { background-color: #141218; color: #e6e0e9; }
 .scrim { background-color: rgba(11, 10, 15, 0.55); }
 .game-title { font-size: 26px; font-weight: 700; color: #e6e0e9; }
 .session, .shortcut { font-size: 14px; color: #cac4d0; }

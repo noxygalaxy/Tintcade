@@ -410,4 +410,17 @@ sleep 3
     expect(store.readState(),
         {'opacity': 0.5, 'clipSeconds': 45, 'recordCodec': 'av1'});
   });
+
+  test('recordings are looked for in the chosen folder', () {
+    final home = Directory.systemTemp.createTempSync('tintcade-clips');
+    addTearDown(() => home.deleteSync(recursive: true));
+    final env = {'HOME': home.path};
+    final state = File('${home.path}/.config/Tintcade/overlay.json')
+      ..createSync(recursive: true);
+    expect(clipsFolder(env).path, '${home.path}/Tintcade');
+    state.writeAsStringSync('{"recordFolder": "/games/clips"}');
+    expect(clipsFolder(env).path, '/games/clips');
+    state.writeAsStringSync('{"recordFolder": "clips"}');
+    expect(clipsFolder(env).path, '${home.path}/Tintcade');
+  });
 }

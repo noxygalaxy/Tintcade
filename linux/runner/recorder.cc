@@ -13,7 +13,8 @@
 // time of a picture. That needs a game that draws at least twice as many
 // pictures as are recorded, for others every picture stays as it is.
 //
-// The pictures never leave the graphics card before they are encoded. What is
+// The pictures never leave the graphics card before they are encoded, where its
+// driver can share them with the encoder. What is
 // encoded lies in files of a second each in DIR, not in memory, with a line for
 // every file in DIR/index. Saving a part puts these files together as they
 // are, without encoding anything again.
@@ -66,6 +67,8 @@
 #include <utility>
 #include <vector>
 
+#include "recorder_sound.h"
+
 namespace {
 
 constexpr double kFileSeconds = 1;
@@ -79,8 +82,13 @@ struct Options {
   std::string game;        // Its id and name.
   double room = 0;         // Gigabytes for all recordings there, 0 for no end.
   std::string codec = "h264";
-  std::string sound = "@DEFAULT_MONITOR@";
-  std::string microphone;
+  struct Sound {
+    bool program = false;
+    std::string name;
+  };
+  std::vector<Sound> sounds;
+  bool tracks = false;
+  std::string save;
   int fps = 60;
   int shutter = 0;    // Degrees, 0 for sharp pictures.
   int height = 0;     // The most lines of the video, 0 for those of the game.
@@ -129,13 +137,13 @@ class Joining {
     GstClockTime last = 0;
   };
   bool add(const Piece& piece, double at);
-  bool begin(std::map<bool, GstCaps*> kinds);
+  bool begin(std::map<int, GstCaps*> kinds);
   bool failed();
 
   std::string to_, wrong_;
   GstElement* pipeline_ = nullptr;
   GstBus* bus_ = nullptr;
-  std::map<bool, Stream> streams_;  // The pictures under true, the sound under false.
+  std::map<int, Stream> streams_;  // The pictures under 0, every sound after them.
 };
 
 bool Joining::failed() {
@@ -150,7 +158,7 @@ bool Joining::failed() {
   return true;
 }
 
-bool Joining::begin(std::map<bool, GstCaps*> kinds) {
+bool Joining::begin(std::map<int, GstCaps*> kinds) {
   pipeline_ = gst_pipeline_new(nullptr);
   GstElement* mux = gst_element_factory_make("mp4mux", nullptr);
   GstElement* sink = gst_element_factory_make("filesink", nullptr);
@@ -159,12 +167,13 @@ bool Joining::begin(std::map<bool, GstCaps*> kinds) {
   g_object_set(sink, "location", to_.c_str(), nullptr);
   gst_bin_add_many(GST_BIN(pipeline_), mux, sink, nullptr);
   bool fine = gst_element_link(mux, sink);
-  for (const auto& [video, caps] : kinds) {
+  for (const auto& [track, caps] : kinds) {
     const std::string kind =
         gst_structure_get_name(gst_caps_get_structure(caps, 0));
     const char* parser = kind == "video/x-av1"    ? "av1parse"
                          : kind == "video/x-h265" ? "h265parse"
                          : kind == "video/x-h264" ? "h264parse"
+                         : kind == "audio/mpeg"   ? "aacparse"
                                                   : "opusparse";
     GstElement* source = gst_element_factory_make("appsrc", nullptr);
     GstElement* parse = gst_element_factory_make(parser, nullptr);
@@ -173,8 +182,9 @@ bool Joining::begin(std::map<bool, GstCaps*> kinds) {
                  static_cast<guint64>(0), nullptr);
     gst_bin_add_many(GST_BIN(pipeline_), source, parse, nullptr);
     fine = fine && gst_element_link(source, parse) &&
-           gst_element_link_pads(parse, "src", mux, video ? "video_%u" : "audio_%u");
-    streams_[video] = {source, kind, 0};
+           gst_element_link_pads(parse, "src", mux,
+                                 track == 0 ? "video_%u" : "audio_%u");
+    streams_[track] = {source, kind, 0};
   }
   bus_ = gst_element_get_bus(pipeline_);
   return fine && gst_element_set_state(pipeline_, GST_STATE_PLAYING) !=
@@ -198,8 +208,7 @@ bool Joining::add(const Piece& piece, double at) {
       parts, "pad-added", G_CALLBACK(+[](GstElement* parts, GstPad* pad, gpointer) {
         GstObject* bin = gst_object_get_parent(GST_OBJECT(parts));
         gchar* name = gst_pad_get_name(pad);
-        GstElement* sink = gst_element_factory_make(
-            "appsink", std::strncmp(name, "video", 5) == 0 ? "video" : "audio");
+        GstElement* sink = gst_element_factory_make("appsink", name);
         g_free(name);
         g_object_set(sink, "sync", FALSE, "async", FALSE, nullptr);
         gst_bin_add(GST_BIN(bin), sink);
@@ -223,30 +232,33 @@ bool Joining::add(const Piece& piece, double at) {
     if (i > 5000) fine = false;
     g_usleep(1000);
   }
-  std::map<bool, std::vector<GstSample*>> samples;
-  for (const bool video : {true, false}) {
-    GstElement* sink = gst_bin_get_by_name(GST_BIN(reading), video ? "video" : "audio");
-    if (sink == nullptr) continue;
+  std::map<int, std::vector<GstSample*>> samples;
+  for (int track = 0;; ++track) {
+    const std::string name =
+        track == 0 ? "video_0" : "audio_" + std::to_string(track - 1);
+    GstElement* sink = gst_bin_get_by_name(GST_BIN(reading), name.c_str());
+    if (sink == nullptr && track == 0) continue;
+    if (sink == nullptr) break;
     while (GstSample* one = gst_app_sink_try_pull_sample(GST_APP_SINK(sink),
                                                          5 * GST_SECOND)) {
-      samples[video].push_back(one);
+      samples[track].push_back(one);
     }
     gst_object_unref(sink);
   }
-  fine = fine && !samples[true].empty();
+  fine = fine && !samples[0].empty();
   if (fine && pipeline_ == nullptr) {
-    std::map<bool, GstCaps*> kinds;
-    for (const auto& [video, all] : samples) {
-      if (!all.empty()) kinds[video] = gst_sample_get_caps(all.front());
+    std::map<int, GstCaps*> kinds;
+    for (const auto& [track, all] : samples) {
+      if (!all.empty()) kinds[track] = gst_sample_get_caps(all.front());
     }
     if (!begin(kinds)) wrong_ = "Saving needs the GStreamer plugins \"good\".";
   }
   if (fine && wrong_.empty()) {
     const GstClockTime first =
-        GST_BUFFER_PTS(gst_sample_get_buffer(samples[true].front()));
+        GST_BUFFER_PTS(gst_sample_get_buffer(samples[0].front()));
     const auto start = static_cast<GstClockTime>(at * GST_SECOND);
-    for (const auto& [video, all] : samples) {
-      const auto stream = streams_.find(video);
+    for (const auto& [track, all] : samples) {
+      const auto stream = streams_.find(track);
       if (stream == streams_.end()) continue;
       for (GstSample* one : all) {
         GstBuffer* buffer = gst_buffer_copy(gst_sample_get_buffer(one));
@@ -258,12 +270,12 @@ bool Joining::add(const Piece& piece, double at) {
         GST_BUFFER_PTS(buffer) = time;
         GST_BUFFER_DTS(buffer) = GST_CLOCK_TIME_NONE;
         // Until the next one, which can be in the next file.
-        if (video) GST_BUFFER_DURATION(buffer) = GST_CLOCK_TIME_NONE;
+        if (track == 0) GST_BUFFER_DURATION(buffer) = GST_CLOCK_TIME_NONE;
         gst_app_src_push_buffer(GST_APP_SRC(stream->second.source), buffer);
       }
     }
   }
-  for (const auto& [video, all] : samples) {
+  for (const auto& [track, all] : samples) {
     for (GstSample* one : all) gst_sample_unref(one);
   }
   gst_element_set_state(reading, GST_STATE_NULL);
@@ -279,7 +291,7 @@ bool Joining::run(const std::vector<Piece>& pieces, std::string* problem) {
     // The writer gets some time, so that not all of it is in memory.
     for (int i = 0; i < 5000 && pipeline_ != nullptr; ++i) {
       guint64 waiting = 0;
-      for (const auto& [video, stream] : streams_) {
+      for (const auto& [track, stream] : streams_) {
         waiting += gst_app_src_get_current_level_bytes(GST_APP_SRC(stream.source));
       }
       if (waiting < 32 << 20 || failed()) break;
@@ -288,7 +300,7 @@ bool Joining::run(const std::vector<Piece>& pieces, std::string* problem) {
   }
   bool fine = pipeline_ != nullptr && !failed();
   if (fine) {
-    for (const auto& [video, stream] : streams_) {
+    for (const auto& [track, stream] : streams_) {
       gst_app_src_end_of_stream(GST_APP_SRC(stream.source));
     }
     GstMessage* message = gst_bus_timed_pop_filtered(
@@ -484,6 +496,7 @@ class Recording {
 
   // Everything until it is stopped; the text of a problem, or nothing.
   std::string run();
+  bool saved() const { return saved_; }
 
  private:
   // Capturing, on a thread of its own.
@@ -506,6 +519,7 @@ class Recording {
   // Encoding and storing.
   std::string build();
   GstElement* encoder(const std::string& codec);
+  static const char* sound_encoder();
   static GstBusSyncReply on_sync(GstBus* bus, GstMessage* message, gpointer data);
   static gboolean on_message(GstBus* bus, GstMessage* message, gpointer data);
   static void on_line(GObject* source, GAsyncResult* result, gpointer data);
@@ -554,7 +568,9 @@ class Recording {
   GstElement* pipeline_ = nullptr;
   GstElement* source_ = nullptr;
   GstElement* files_ = nullptr;
-  GstElement* heard_ = nullptr;  // The sound, when there is any.
+  bool saved_ = false;
+  std::vector<GstElement*> heard_;  // The sound, when there is any.
+  ProgramSounds programs_;
   double base_ = 0;       // When the recording began.
   double last_ = -1;      // The time of the last picture in it.
   GDataInputStream* input_ = nullptr;
@@ -1096,6 +1112,18 @@ GstElement* Recording::encoder(const std::string& codec) {
   return nullptr;
 }
 
+const char* Recording::sound_encoder() {
+  for (const char* one : {"opusenc bitrate=160000", "fdkaacenc bitrate=192000",
+                          "avenc_aac bitrate=192000"}) {
+    const std::string name(one, std::strcspn(one, " "));
+    if (GstElementFactory* found = gst_element_factory_find(name.c_str())) {
+      gst_object_unref(found);
+      return one;
+    }
+  }
+  return "opusenc";
+}
+
 std::string Recording::build() {
   const double shrink = options_.height > 0 && height_ > options_.height
                             ? static_cast<double>(options_.height) / height_
@@ -1138,8 +1166,8 @@ std::string Recording::build() {
     return "Recording needs the GStreamer plugins \"good\" and \"bad\".";
   }
   GstCaps* caps = gst_caps_new_simple(
-      "video/x-raw", "format", G_TYPE_STRING, "RGBA", "width", G_TYPE_INT, across_,
-      "height", G_TYPE_INT, down_, "framerate", GST_TYPE_FRACTION, options_.fps, 1,
+      "video/x-raw", "format", G_TYPE_STRING, cuda ? "RGBA" : "RGBx", "width",
+      G_TYPE_INT, across_, "height", G_TYPE_INT, down_, "framerate", GST_TYPE_FRACTION, options_.fps, 1,
       "texture-target", G_TYPE_STRING, "2D", nullptr);
   gst_caps_set_features(caps, 0, gst_caps_features_new("memory:GLMemory", nullptr));
   pool_ = gst_gl_buffer_pool_new(context_);
@@ -1168,8 +1196,8 @@ std::string Recording::build() {
     // Stays on the graphics card as well, only that VA-API has to see it.
     GError* wrong = nullptr;
     GstElement* convert = gst_parse_bin_from_description(
-        "gldownload ! video/x-raw(memory:DMABuf) ! vapostproc ! "
-        "video/x-raw(memory:VAMemory),format=NV12",
+        "gldownload ! vapostproc ! "
+        "capsfilter caps=\"video/x-raw(memory:VAMemory),format=NV12\"",
         TRUE, &wrong);
     g_clear_error(&wrong);
     if (convert == nullptr) return "no encoder";
@@ -1180,37 +1208,39 @@ std::string Recording::build() {
            gst_element_link_pads(queue, "src", files_, "video");
   if (!linked) return "no encoder";
 
-  std::string sound;
-  if (!options_.sound.empty()) {
-    sound += "pulsesrc name=game provide-clock=false ! audioconvert ! "
-             "audioresample ! audio/x-raw,rate=48000,channels=2 ! ";
-    sound += options_.microphone.empty() ? "" : "mix. ";
-  }
-  if (!options_.microphone.empty()) {
-    sound += "pulsesrc name=voice provide-clock=false ! audioconvert ! "
-             "audioresample ! audio/x-raw,rate=48000,channels=2 ! ";
-    sound += options_.sound.empty() ? "" : "mix. audiomixer name=mix ! ";
-  }
-  if (!sound.empty()) {
-    sound += "queue ! opusenc bitrate=160000";
+  const size_t together = options_.tracks ? 1 : options_.sounds.size();
+  for (size_t from = 0; from < options_.sounds.size(); from += together) {
+    std::string sound;
+    for (size_t i = from; i < from + together; ++i) {
+      sound += options_.sounds[i].program ? "appsrc name=sound"
+                                          : "pulsesrc provide-clock=false name=sound";
+      sound += std::to_string(i) +
+               " ! audioconvert ! audioresample ! "
+               "audio/x-raw,rate=48000,channels=2 ! ";
+      if (together > 1) sound += "mix. ";
+    }
+    if (together > 1) sound += "audiomixer name=mix ! ";
+    sound += std::string("queue ! ") + sound_encoder();
     GstElement* bin = gst_parse_bin_from_description(sound.c_str(), TRUE, &error);
     if (bin == nullptr) {
       say("silent");
       g_clear_error(&error);
-    } else {
-      for (const auto& [name, device] :
-           {std::pair<const char*, std::string>{"game", options_.sound},
-            {"voice", options_.microphone}}) {
-        GstElement* one = gst_bin_get_by_name(GST_BIN(bin), name);
-        if (one == nullptr) continue;
-        g_object_set(one, "device", device.c_str(), "client-name", "Tintcade",
-                     nullptr);
-        gst_object_unref(one);
-      }
-      gst_bin_add(GST_BIN(pipeline_), bin);
-      heard_ = bin;
-      gst_element_link_pads(bin, "src", files_, "audio_%u");
+      continue;
     }
+    for (size_t i = from; i < from + together; ++i) {
+      const std::string name = "sound" + std::to_string(i);
+      GstElement* one = gst_bin_get_by_name(GST_BIN(bin), name.c_str());
+      if (options_.sounds[i].program) {
+        programs_.add(options_.sounds[i].name, one);
+      } else {
+        g_object_set(one, "device", options_.sounds[i].name.c_str(), "client-name",
+                     "Tintcade", nullptr);
+      }
+      gst_object_unref(one);
+    }
+    gst_bin_add(GST_BIN(pipeline_), bin);
+    heard_.push_back(bin);
+    gst_element_link_pads(bin, "src", files_, "audio_%u");
   }
   GstBus* bus = gst_element_get_bus(pipeline_);
   gst_bus_set_sync_handler(bus, on_sync, this, nullptr);
@@ -1230,9 +1260,11 @@ GstBusSyncReply Recording::on_sync(GstBus*, GstMessage* message, gpointer data) 
     GError* error = nullptr;
     gst_message_parse_error(message, &error, nullptr);
     self->problem_ =
-        self->heard_ != nullptr &&
-                gst_object_has_as_ancestor(GST_MESSAGE_SRC(message),
-                                           GST_OBJECT(self->heard_))
+        std::any_of(self->heard_.begin(), self->heard_.end(),
+                    [message](GstElement* bin) {
+                      return gst_object_has_as_ancestor(GST_MESSAGE_SRC(message),
+                                                        GST_OBJECT(bin));
+                    })
             ? "sound"
             : error->message;
     g_clear_error(&error);
@@ -1411,6 +1443,7 @@ std::string Recording::run() {
     gst_element_set_state(pipeline_, GST_STATE_NULL);
     return problem_.empty() ? "no encoder" : problem_;
   }
+  programs_.start();
   base_ = static_cast<double>(gst_element_get_base_time(pipeline_)) / GST_SECOND;
   if (base_ <= 0) base_ = seconds_now();
   if (!options_.game.empty()) note("game " + options_.game);
@@ -1440,6 +1473,11 @@ std::string Recording::run() {
   if (thread_.joinable()) thread_.join();
   gst_element_set_state(pipeline_, GST_STATE_NULL);
   for (std::thread& one : saving_) one.join();
+  if (!options_.save.empty() && !pieces_.empty()) {
+    std::string wrong;
+    saved_ = join(pieces_, options_.save, &wrong);
+    say(saved_ ? "saved " + options_.save : "failed " + wrong);
+  }
   return problem_;
 }
 
@@ -1489,9 +1527,13 @@ int main(int count, char** words) {
     } else if (name == "--codec") {
       options.codec = value;
     } else if (name == "--sound") {
-      options.sound = std::strcmp(value, "none") == 0 ? "" : value;
-    } else if (name == "--microphone") {
-      options.microphone = value;
+      options.sounds.push_back({false, value});
+    } else if (name == "--program") {
+      options.sounds.push_back({true, value});
+    } else if (name == "--tracks") {
+      options.tracks = std::strcmp(value, "1") == 0;
+    } else if (name == "--save") {
+      options.save = value;
     } else if (!number(value, 0, 1e6, &amount)) {
       return 2;
     } else if (name == "--fps") {
@@ -1522,15 +1564,20 @@ int main(int count, char** words) {
     return 2;
   }
   // The driver keeps threads that do not end by themselves.
-  std::string problem = Recording(options).run();
+  Recording first(options);
+  std::string problem = first.run();
+  bool whole = first.saved();
   if (problem == "sound") {
     // A silent recording is better than none.
     say("silent");
-    options.sound.clear();
-    options.microphone.clear();
-    problem = (new Recording(options))->run();
+    options.sounds.clear();
+    if (whole) options.save.insert(options.save.rfind('.'), " 2");
+    auto* second = new Recording(options);
+    problem = second->run();
+    whole = second->saved();
   }
-  if (!options.root.empty() && (options.keep > 0 || !problem.empty())) {
+  if (!options.root.empty() && (options.keep > 0 || whole ||
+                                (options.save.empty() && !problem.empty()))) {
     remove_recording(options.folder);
   }
   if (!problem.empty()) say("failed " + problem);

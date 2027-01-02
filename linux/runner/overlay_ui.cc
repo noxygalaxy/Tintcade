@@ -8,6 +8,7 @@
 #include <cstring>
 
 #include "idle_memory.h"
+#include "overlay_record_window.h"
 #include "overlay_state.h"
 
 namespace {
@@ -1064,12 +1065,29 @@ std::string json_state(OverlayUi* ui) {
         std::make_pair("recordFps", record.fps),
         std::make_pair("recordShutter", record.shutter),
         std::make_pair("recordQuality", record.quality),
-        std::make_pair("recordRoom", record.room)}) {
+        std::make_pair("recordRoom", record.room),
+        std::make_pair("recordHeight", record.height),
+        std::make_pair("recordDelay", record.delay),
+        std::make_pair("recordMinutes", record.minutes)}) {
     json_builder_set_member_name(b, key);
     json_builder_add_int_value(b, value);
   }
-  json_builder_set_member_name(b, "recordMicrophone");
-  json_builder_add_boolean_value(b, record.microphone);
+  for (const auto& [key, value] :
+       {std::make_pair("recordMicrophone", record.microphone),
+        std::make_pair("recordDesktop", record.desktop),
+        std::make_pair("recordTracks", record.tracks),
+        std::make_pair("recordScreen", record.screen)}) {
+    json_builder_set_member_name(b, key);
+    json_builder_add_boolean_value(b, value);
+  }
+  text("recordInput", record.input);
+  text("recordFolder", record.folder);
+  json_builder_set_member_name(b, "recordPrograms");
+  json_builder_begin_array(b);
+  for (const std::string& name : record.programs) {
+    json_builder_add_string_value(b, name.c_str());
+  }
+  json_builder_end_array(b);
   json_builder_set_member_name(b, "quiet");
   json_builder_add_boolean_value(b, ui->quiet);
   json_builder_set_member_name(b, "crosshair");
@@ -1382,6 +1400,25 @@ void parse_state(OverlayUi* ui, JsonObject* state) {
   record.quality = std::clamp<int>(json_number(state, "recordQuality", 2), 1, 3);
   record.room = std::clamp<int>(json_number(state, "recordRoom", 20), 1, 2000);
   record.microphone = json_flag(state, "recordMicrophone");
+  record.desktop = !json_object_has_member(state, "recordDesktop") ||
+                   json_flag(state, "recordDesktop");
+  record.tracks = json_flag(state, "recordTracks");
+  record.screen = json_flag(state, "recordScreen");
+  record.input = json_text(state, "recordInput");
+  record.folder = json_text(state, "recordFolder");
+  if (record.folder[0] != '/') record.folder.clear();
+  record.height = std::clamp<int>(json_number(state, "recordHeight", 0), 0, 4320);
+  record.delay = std::clamp<int>(json_number(state, "recordDelay", 0), 0, 60);
+  record.minutes = std::clamp<int>(json_number(state, "recordMinutes", 0), 0, 600);
+  record.programs.clear();
+  JsonNode* programs = json_object_get_member(state, "recordPrograms");
+  if (programs != nullptr && JSON_NODE_HOLDS_ARRAY(programs)) {
+    JsonArray* names = json_node_get_array(programs);
+    for (guint i = 0; i < json_array_get_length(names); ++i) {
+      const char* name = json_array_get_string_element(names, i);
+      if (name != nullptr && *name != 0) record.programs.push_back(name);
+    }
+  }
   ui->quiet = json_flag(state, "quiet");
   if (JsonObject* item = json_child(state, "crosshair")) {
     const auto read = [item](const char* key, int value, int low, int high) {
@@ -2264,22 +2301,31 @@ void ui_show_profile(OverlayUi* ui, const std::string& id, bool back) {
   ui_reveal(ui, kProfile);
 }
 
-static std::string game_folder(const OverlayUi* ui, GUserDirectory kind) {
+static std::string tintcade_folder(GUserDirectory kind) {
   const gchar* base = g_get_user_special_dir(kind);
+  return std::string(base != nullptr ? base : g_get_home_dir()) + "/Tintcade";
+}
+
+static std::string game_folder(const OverlayUi* ui, const std::string& base) {
   std::string name = trim_copy(ui->game.name);
   for (char& c : name) {
     if (c == '/' || static_cast<unsigned char>(c) < 0x20) c = ' ';
   }
   if (name.empty() || name[0] == '.') name = "Game";
-  return std::string(base != nullptr ? base : g_get_home_dir()) + "/Tintcade/" + name;
+  return base + "/" + name;
+}
+
+std::string ui_clips_base(const RecordSettings& settings) {
+  return settings.folder.empty() ? tintcade_folder(G_USER_DIRECTORY_VIDEOS)
+                                 : settings.folder;
 }
 
 std::string ui_clips_folder(const OverlayUi* ui) {
-  return game_folder(ui, G_USER_DIRECTORY_VIDEOS);
+  return game_folder(ui, ui_clips_base(ui->record));
 }
 
 std::string ui_pictures_folder(const OverlayUi* ui) {
-  return game_folder(ui, G_USER_DIRECTORY_PICTURES);
+  return game_folder(ui, tintcade_folder(G_USER_DIRECTORY_PICTURES));
 }
 
 void ui_screenshot(OverlayUi* ui) {
@@ -2419,7 +2465,7 @@ void ui_ask(OverlayUi* ui) {
 }
 
 static void tell_recording(OverlayUi* ui) {
-  const bool active = ui->recorder->active();
+  const bool active = ui->record_whole;
   if (active == ui->record_told) return;
   ui->record_told = active;
   ui_send(ui, "recording", {{"on", active ? "1" : ""}});
@@ -2438,8 +2484,7 @@ static void start_recording(OverlayUi* ui) {
   }
   ui->recorder->seconds = ui->clip_seconds;
   ui->recorder->settings = ui->record;
-  if (ui->record_whole) ui->recorder->settings.mode = 2;
-  ui->recorder->start(ui_clips_folder(ui), game);
+  ui->recorder->start(ui_clips_folder(ui), game, ui->record_whole);
   tell_recording(ui);
 }
 
@@ -2448,6 +2493,7 @@ static void record_soon(OverlayUi* ui) {
   if (ui->record_timer != 0) g_source_remove(ui->record_timer);
   ui->record_timer = 0;
   if ((ui->record.mode == 0 && !ui->record_wanted) || ui->game_window == 0 ||
+      ui->record_whole ||
       ui->recorder->active() || !Recorder::installed()) {
     return;
   }
@@ -2456,7 +2502,7 @@ static void record_soon(OverlayUi* ui) {
       +[](gpointer data) -> gboolean {
         auto* ui = static_cast<OverlayUi*>(data);
         ui->record_timer = 0;
-        if (ui->game_window != 0 && !ui->recorder->active()) {
+        if (ui->game_window != 0 && !ui->record_whole && !ui->recorder->active()) {
           start_recording(ui);
           ui_refresh(ui, kOverview);
           ui_refresh(ui, kScreenshots);
@@ -2485,25 +2531,87 @@ void ui_record(OverlayUi* ui) {
 }
 
 void ui_stop_recording(OverlayUi* ui) {
-  ui->record_wanted = ui->record_whole = ui->record_ending = false;
+  ui->record_wanted = false;
   ui->recorder->stop();
+}
+
+static void tray_recording_over(OverlayUi* ui) {
+  for (guint* timer : {&ui->record_delay, &ui->record_limit}) {
+    if (*timer != 0) g_source_remove(*timer);
+    *timer = 0;
+  }
+  ui->record_whole = false;
   tell_recording(ui);
+  record_soon(ui);
+}
+
+static void start_tray_recording(OverlayUi* ui) {
+  if (ui->recorder->active()) {
+    ui->recorder->stop();
+    return;
+  }
+  ui->record_problem.clear();
+  start_recording(ui);
+  if (!ui->record_whole || ui->record.minutes == 0) return;
+  ui->record_limit = g_timeout_add_seconds(
+      ui->record.minutes * 60,
+      +[](gpointer data) -> gboolean {
+        auto* ui = static_cast<OverlayUi*>(data);
+        ui->record_limit = 0;
+        ui->recorder->stop();
+        return G_SOURCE_REMOVE;
+      },
+      ui);
+}
+
+static void record_after_delay(OverlayUi* ui) {
+  if (ui->record_whole) return;
+  if (ui->record_timer != 0) g_source_remove(ui->record_timer);
+  ui->record_timer = 0;
+  ui->record_whole = true;
+  tell_recording(ui);
+  if (ui->record.delay == 0) return start_tray_recording(ui);
+  ui->record_delay = g_timeout_add_seconds(
+      ui->record.delay,
+      +[](gpointer data) -> gboolean {
+        auto* ui = static_cast<OverlayUi*>(data);
+        ui->record_delay = 0;
+        start_tray_recording(ui);
+        return G_SOURCE_REMOVE;
+      },
+      ui);
 }
 
 static void record_from_tray(OverlayUi* ui, bool on) {
-  if (on == ui->recorder->active()) return;
-  if (on) {
-    ui->record_whole = ui->record_wanted = true;
-    start_recording(ui);
-    if (ui->recorder->active()) ui_notice(ui, "Recording", "", "", "video");
-  } else if (ui->record_ending) {
-    ui_stop_recording(ui);
-  } else {
-    ui->record_ending = true;
-    ui->recorder->save(ui->recorder->whole());
+  if (on && !ui->record_whole) {
+    show_record_window(ui, [ui] { record_after_delay(ui); });
+  } else if (!on && ui->record_delay != 0) {
+    tray_recording_over(ui);
+  } else if (!on && ui->record_whole) {
+    ui->recorder->stop();
   }
-  ui_refresh(ui, kOverview);
-  ui_refresh(ui, kScreenshots);
+}
+
+static void tray_recording_said(OverlayUi* ui, bool saved, const std::string& text) {
+  if (ui->recorder->file().empty()) {
+    if (!ui->recorder->active()) start_tray_recording(ui);
+    return;
+  }
+  if (saved && text == ui->recorder->file()) {
+    ui_send(ui, "recorded", {{"title", tr("Recording saved")}, {"text", text}});
+    ui->record_done = true;
+  } else if (!saved && !text.empty() && text != "Recording stopped.") {
+    ui->record_problem = tr(text);
+  }
+  if (ui->recorder->active()) return;
+  if (!ui->record_done) {
+    ui_send(ui, "recorded",
+            {{"title", tr("Recording failed")},
+             {"text", ui->record_problem.empty() ? tr("Nothing was recorded.")
+                                                 : ui->record_problem}});
+  }
+  ui->record_done = false;
+  tray_recording_over(ui);
 }
 
 // ---------------------------------------------------------------------------
@@ -2526,31 +2634,24 @@ OverlayUi* overlay_ui_new(const OverlayUiCallbacks* callbacks,
           // What GStreamer adds to it is not ours to translate.
           const std::string known = "The clip could not be saved. ";
           const std::string said =
-              saved ? "Clip saved"
+              saved ? (text == ui->recorder->file() ? "Recording saved" : "Clip saved")
               : text.compare(0, known.size(), known) == 0
                   ? tr("The clip could not be saved.") + " " + text.substr(known.size())
                   : text;
           ui_notice(ui, said, raw(saved ? name : ""), "",
                     saved ? "video" : nullptr);
-          if (ui->record_whole && (saved || !ui->recorder->active() || ui->record_ending)) {
-            ui_send(ui, "recorded",
-                    {{"title", saved ? tr("Recording saved") : tr("Recording failed")},
-                     {"text", saved ? text : tr(said)}});
-          }
         }
         g_free(name);
         // The game went on in another window.
-        if (!saved && !ui->recorder->active()) {
-          ui->record_ending = false;
+        if (ui->record_whole) {
+          tray_recording_said(ui, saved, text);
+        } else if (!saved && !ui->recorder->active()) {
           if (!text.empty()) {
-            ui->record_wanted = ui->record_whole = false;
+            ui->record_wanted = false;
           } else if (ui->game_window != ui->recorder->window()) {
             record_soon(ui);
           }
-        } else if (saved && ui->record_ending) {
-          ui_stop_recording(ui);
         }
-        tell_recording(ui);
         ui_refresh(ui, kOverview);
         ui_refresh(ui, kScreenshots);
       });
@@ -2663,10 +2764,11 @@ void overlay_ui_free(OverlayUi* ui) {
   // Before the window they are in goes.
   ui->host.reset();
   for (guint* timer : {&ui->tick, &ui->resize_idle, &ui->release_timer,
-                       &ui->record_timer,
+                       &ui->record_timer, &ui->record_delay, &ui->record_limit,
                        &ui->programs_idle}) {
     if (*timer != 0) g_source_remove(*timer);
   }
+  if (ui->record_window != nullptr) gtk_widget_destroy(ui->record_window);
   for (Program& program : ui->programs) free_program(program);
   ui->controller.stop();
   forget_profile(ui);
@@ -3065,7 +3167,7 @@ void overlay_ui_receive(OverlayUi* ui, JsonObject* message) {
     parse_snapshot(ui, json_child(message, "snapshot"));
     ui->ready = true;
     if (Recorder::installed()) {
-      ui_send(ui, "recording", {{"on", ui->recorder->active() ? "1" : ""}});
+      ui_send(ui, "recording", {{"on", ui->record_whole ? "1" : ""}});
     }
     gtk_label_set_text(GTK_LABEL(ui->game_title), ui->game.name.c_str());
     gtk_label_set_text(GTK_LABEL(ui->shortcut_label), ui->shortcut.c_str());

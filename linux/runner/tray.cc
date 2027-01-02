@@ -10,6 +10,7 @@
 #include <gio/gio.h>
 #include <glib-unix.h>
 
+#include <algorithm>
 #include <csignal>
 #include <cstring>
 #include <fstream>
@@ -63,7 +64,7 @@ constexpr char kInterfaces[] = R"xml(<node>
 <signal name="LayoutUpdated"><arg type="u"/><arg type="i"/></signal>
 </interface>
 <interface name="dev.noxygalaxy.tintcade.Tray"><method name="Quit"/>
-<method name="Reload"/></interface>
+<method name="Update"/></interface>
 </node>)xml";
 
 struct Item {
@@ -84,6 +85,8 @@ struct Tray {
   bool steam, busy;
   guint revision;
   bool app_runs = false;
+  bool recording = false;
+  GSubprocess* recorder = nullptr;
 };
 
 std::vector<Item> read_items(const char* file) {
@@ -126,6 +129,51 @@ void set_app_runs(Tray* tray, bool runs) {
   tray->app_runs = runs;
   ++tray->revision;
   tell_changed(tray);
+}
+
+void set_recording(Tray* tray, bool recording) {
+  if (tray->recording == recording) return;
+  tray->recording = recording;
+  ++tray->revision;
+  tell_changed(tray);
+}
+
+void recorder_said(GObject* source, GAsyncResult* result, gpointer data) {
+  Tray* tray = static_cast<Tray*>(data);
+  GDataInputStream* output = G_DATA_INPUT_STREAM(source);
+  g_autofree gchar* line =
+      g_data_input_stream_read_line_finish(output, result, nullptr, nullptr);
+  set_recording(tray, line != nullptr && std::strcmp(line, "on") == 0);
+  if (line == nullptr) {
+    g_clear_object(&tray->recorder);
+    g_object_unref(output);
+    return;
+  }
+  g_data_input_stream_read_line_async(output, G_PRIORITY_DEFAULT, nullptr,
+                                      recorder_said, tray);
+}
+
+void tell_recorder(Tray* tray, const char* line) {
+  g_output_stream_write_all(g_subprocess_get_stdin_pipe(tray->recorder), line,
+                            std::strlen(line), nullptr, nullptr, nullptr);
+}
+
+void record_screen(Tray* tray) {
+  if (tray->recorder != nullptr) return tell_recorder(tray, "start\n");
+  g_autoptr(GSubprocessLauncher) launcher = g_subprocess_launcher_new(
+      static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDIN_PIPE |
+                                    G_SUBPROCESS_FLAGS_STDOUT_PIPE));
+  g_subprocess_launcher_set_cwd(launcher, "/");
+  g_autoptr(GError) error = nullptr;
+  tray->recorder = g_subprocess_launcher_spawn(launcher, &error, tray->app,
+                                               "--record", nullptr);
+  if (tray->recorder == nullptr) {
+    g_warning("Could not record the screen: %s", error->message);
+    return;
+  }
+  g_data_input_stream_read_line_async(
+      g_data_input_stream_new(g_subprocess_get_stdout_pipe(tray->recorder)),
+      G_PRIORITY_DEFAULT, nullptr, recorder_said, tray);
 }
 
 void set_busy(Tray* tray, bool busy) {
@@ -199,6 +247,14 @@ const Item* item_of(const Tray* tray, int id) {
 
 bool is_shown(const Tray* tray, const Item& item) {
   if (item.when == "app-on") return tray->app_runs;
+  if (item.when == "game-record") return tray->app_runs && !tray->recording;
+  if (item.when == "record-on") return tray->recording;
+  if (item.when == "record-off") {
+    return !tray->recording &&
+           !(tray->app_runs &&
+             std::any_of(tray->items.begin(), tray->items.end(),
+                         [](const Item& one) { return one.when == "game-record"; }));
+  }
   return item.when.empty() ||
          item.when == (tray->steam ? "steam-on" : "steam-off");
 }
@@ -210,6 +266,10 @@ void chosen(Tray* tray, int id, const char* event) {
     open_app(tray);
   } else if (item->run == "quit") {
     quit(tray);
+  } else if (item->run == "record") {
+    record_screen(tray);
+  } else if (item->run == "stop-recording") {
+    if (tray->recorder != nullptr) tell_recorder(tray, "stop\n");
   } else if (item->run.rfind("--", 0) == 0 &&
              !(tray->busy && is_steam(item->run))) {
     start_app(tray, std::string(item->run));
@@ -265,7 +325,13 @@ void method_called(GDBusConnection*, const gchar*, const gchar*, const gchar*,
     open_app(tray);
   } else if (g_str_equal(method, "Quit")) {
     g_main_loop_quit(tray->loop);
-  } else if (g_str_equal(method, "Reload")) {
+  } else if (g_str_equal(method, "Update")) {
+    g_autofree gchar* self = g_file_read_link("/proc/self/exe", nullptr);
+    if (self == nullptr || !g_file_test(self, G_FILE_TEST_EXISTS)) {
+      g_dbus_method_invocation_return_error(invocation, G_IO_ERROR, G_IO_ERROR_CLOSED,
+                                            "This is not the installed tray any more");
+      return;
+    }
     if (look(tray)) tell_changed(tray);
   } else if (g_str_equal(method, "GetLayout")) {
     look(tray);

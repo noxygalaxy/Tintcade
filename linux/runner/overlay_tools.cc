@@ -12,6 +12,7 @@
 #include <fstream>
 
 #include "overlay_widgets.h"
+#include "sound_name.h"
 
 // ---------------------------------------------------------------------------
 // Sound.
@@ -113,16 +114,10 @@ static JsonObject* object_of(JsonObject* object, const char* key) {
 // Browsers and the programs made from them name their engine instead of
 // themselves.
 static std::string sound_name(JsonObject* properties) {
-  std::string name = text_of(properties, "application.name");
-  const std::string binary = text_of(properties, "application.process.binary");
-  const bool engine = name.empty() || name.rfind("WEBRTC", 0) == 0 ||
-                      name == "Chromium" || name == "ALSA plug-in" ||
-                      name == "Playback";
-  if (engine && !binary.empty()) {
-    name = binary;
-    name[0] = g_ascii_toupper(name[0]);
-  }
-  if (name.empty()) name = text_of(properties, "media.name");
+  const std::string name = sound_name_of(
+      text_of(properties, "application.name"),
+      text_of(properties, "application.process.binary"),
+      text_of(properties, "media.name"));
   return name.empty() ? tr("Unknown program") : name;
 }
 

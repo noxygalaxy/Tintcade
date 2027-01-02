@@ -41,7 +41,8 @@ Plugins and app data go in `~/.local/share/tintcade/`, or
 
 ## Pictures and videos
 
-Screenshots go to your pictures folder. Recordings go to your videos folder.
+Screenshots go to your pictures folder. Recordings go to your videos folder, or
+to the folder you choose when you start a recording from the tray.
 
 ## Config file
 

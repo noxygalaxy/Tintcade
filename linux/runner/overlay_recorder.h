@@ -15,6 +15,15 @@ struct RecordSettings {
   int quality = 2;   // From 1, small, to 3, best.
   bool microphone = false;
   int room = 20;     // Gigabytes for whole sessions.
+  bool desktop = true;
+  std::string input;
+  std::vector<std::string> programs;
+  bool tracks = false;
+  int height = 0;
+  std::string folder;
+  bool screen = false;
+  int delay = 0;
+  int minutes = 0;
 };
 
 struct RecordedGame {
@@ -44,7 +53,10 @@ class Recorder {
   bool blurs() const { return own_ && blurs_; }
   int shutter() const { return used_.shutter; }
   guint32 window() const { return game_.window; }
-  void start(const std::string& folder, const RecordedGame& game);
+  static bool can_record_screen();
+  const std::string& file() const { return file_; }
+  void start(const std::string& folder, const RecordedGame& game,
+             bool to_file = false);
   // The last seconds, or everything since the start.
   void save(bool everything = false);
   void mark(const char* kind, const std::string& text);
@@ -65,6 +77,7 @@ class Recorder {
   std::string folder_, codec_, problem_;
   RecordedGame game_;
   RecordSettings used_;
+  std::string file_;
   bool own_ = false, began_ = false, blurs_ = false, whole_ = false;
   bool stopping_ = false;
   std::string asked_for_;               // The monitor the target below is for.

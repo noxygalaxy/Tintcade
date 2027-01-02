@@ -1,5 +1,7 @@
 #include "overlay_recorder.h"
 
+#include <sys/stat.h>
+
 #include <algorithm>
 #include <csignal>
 #include <cstring>
@@ -73,8 +75,19 @@ bool Recorder::installed() {
   return !own_recorder().empty() || has_screen_recorder();
 }
 
-void Recorder::start(const std::string& folder, const RecordedGame& game) {
+bool Recorder::can_record_screen() { return has_screen_recorder(); }
+
+void Recorder::start(const std::string& folder, const RecordedGame& game,
+                     bool to_file) {
   if (active()) return;
+  file_.clear();
+  if (to_file) {
+    GDateTime* now = g_date_time_new_now_local();
+    gchar* name = g_date_time_format(now, "/Recording %Y-%m-%d %H-%M-%S.mp4");
+    file_ = folder + name;
+    g_free(name);
+    g_date_time_unref(now);
+  }
   if (g_mkdir_with_parents(folder.c_str(), 0755) != 0) {
     report_(false, "Could not create the folder for clips.");
     return;
@@ -84,13 +97,13 @@ void Recorder::start(const std::string& folder, const RecordedGame& game) {
   used_ = settings;
   codec_ = settings.codec;
   problem_.clear();
-  if (!record_game()) record_screen();
+  if ((to_file && used_.screen) || !record_game()) record_screen();
 }
 
 bool Recorder::record_game() {
   if (own_recorder().empty() || game_.window == 0) return false;
   own_ = true;
-  whole_ = used_.mode == 2;
+  whole_ = used_.mode == 2 || !file_.empty();
   std::vector<std::string> words = {
       own_recorder(), "--window", std::to_string(game_.window), "--root",
       std::string(g_get_user_cache_dir()) + "/tintcade/recordings",
@@ -98,11 +111,19 @@ bool Recorder::record_game() {
       "--fps", std::to_string(used_.fps), "--shutter",
       std::to_string(used_.shutter), "--quality", std::to_string(used_.quality),
       "--keep", std::to_string(whole_ ? 0 : seconds), "--room",
-      std::to_string(used_.room)};
-  if (used_.microphone) {
-    words.push_back("--microphone");
-    words.push_back("@DEFAULT_SOURCE@");
+      std::to_string(file_.empty() ? used_.room : 0), "--height",
+      std::to_string(used_.height), "--tracks", used_.tracks ? "1" : "0"};
+  if (used_.desktop) words.insert(words.end(), {"--sound", "@DEFAULT_MONITOR@"});
+  if (!used_.desktop || used_.tracks) {
+    for (const std::string& name : used_.programs) {
+      words.insert(words.end(), {"--program", name});
+    }
   }
+  if (used_.microphone) {
+    words.insert(words.end(),
+                 {"--sound", used_.input.empty() ? "@DEFAULT_SOURCE@" : used_.input});
+  }
+  if (!file_.empty()) words.insert(words.end(), {"--save", file_});
   return run(words);
 }
 
@@ -156,14 +177,37 @@ void Recorder::on_targets(GObject* source, GAsyncResult* result, gpointer data) 
 
 void Recorder::record_target(const std::string& target) {
   std::vector<std::string> words = {
-      kScreenRecorder, "-w", target, "-f", std::to_string(used_.fps), "-r",
-      std::to_string(seconds), "-replay-storage", "disk", "-c", "mp4", "-k",
-      codec_, "-q",
+      kScreenRecorder, "-w", target, "-f", std::to_string(used_.fps), "-c", "mp4",
+      "-k", codec_, "-q",
       used_.quality == 1   ? "medium"
       : used_.quality == 3 ? "ultra"
                            : "very_high",
-      "-a", used_.microphone ? "default_output|default_input" : "default_output",
-      "-o", folder_};
+      "-o", file_.empty() ? folder_ : file_};
+  if (file_.empty()) {
+    words.insert(words.end(),
+                 {"-r", std::to_string(seconds), "-replay-storage", "disk"});
+  }
+  if (used_.height > 0) {
+    words.insert(words.end(), {"-s", std::to_string(used_.height * 16 / 9) + "x" +
+                                         std::to_string(used_.height)});
+  }
+  std::vector<std::string> sounds;
+  if (used_.desktop) sounds.push_back("default_output");
+  if (!used_.desktop || used_.tracks) {
+    for (const std::string& name : used_.programs) sounds.push_back("app:" + name);
+  }
+  if (used_.microphone) {
+    sounds.push_back(used_.input.empty() ? "default_input" : "device:" + used_.input);
+  }
+  std::string together;
+  for (const std::string& one : sounds) {
+    if (used_.tracks) {
+      words.insert(words.end(), {"-a", one});
+    } else {
+      together += (together.empty() ? "" : "|") + one;
+    }
+  }
+  if (!together.empty()) words.insert(words.end(), {"-a", together});
   // Only a picture that comes from the desktop says when it is a new one.
   if (target == "portal") {
     words.insert(words.end(), {"-fm", "content", "-restore-portal-session", "yes"});
@@ -268,6 +312,13 @@ void Recorder::on_exit(GObject* source, GAsyncResult* result, gpointer data) {
     }
     self->codec_ = self->used_.codec;
     self->record_screen();
+    return;
+  }
+  struct stat made = {};
+  if (!self->own_ && !self->file_.empty() &&
+      stat(self->file_.c_str(), &made) == 0 && made.st_size > 0) {
+    self->report_(true, self->file_);
+    self->report_(false, "");
     return;
   }
   if (!wanted && !self->own_) {

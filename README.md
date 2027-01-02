@@ -160,7 +160,7 @@ Tintcade replaces the launchers. You don't need Steam or Epic Games Launcher ins
 - [x] Game pages with a big picture, tabs and a Play button that stays in reach
 - [x] Ctrl+K to open a game, message a friend or go to a setting
 - [x] System tray icon that takes almost no memory
-- [x] A tray menu that starts your last games, records or force kills a running one, opens pages, and opens, restarts or closes Steam, with or without its web view
+- [x] A tray menu that starts your last games, records the running game or the screen, force kills a game, opens pages, and opens, restarts or closes Steam, with or without its web view
  
 </details>
 
@@ -288,6 +288,7 @@ On the Steam Deck and other handhelds:
 - [x] Use other programs such as Spotify inside the overlay
 - [x] Record games in AV1, HEVC or H.264: every picture once, none twice
 - [x] Motion blur for recordings, with a shutter angle like a camera
+- [x] A window before recording from the tray: sound of single programs, microphone, tracks, folder, size, FPS and timer
 - [x] Recordings with a timeline, marked moments and trimming without loss
 - [x] Ask an AI about the game with one key
 - [x] Crosshair, volume of every program and performance helper in the overlay
